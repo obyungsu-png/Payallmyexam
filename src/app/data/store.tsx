@@ -72,6 +72,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pendingRef = useRef<Pending[]>([]);
   const chainRef = useRef<Promise<unknown>>(Promise.resolve());
   const tokenRef = useRef(0);
+  /** 마지막으로 서버와 맞춘 시각 — 연속 입력 때는 다시 받지 않고 바로 저장 */
+  const syncedAtRef = useRef(0);
 
   const recompute = useCallback(() => {
     let list = serverRef.current;
@@ -90,6 +92,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const list = await fetchStudents();
       serverRef.current = list;
+      syncedAtRef.current = Date.now();
       recompute();
       setLoadError(null);
     } catch (e) {
@@ -151,9 +154,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       pendingRef.current = [...pendingRef.current, { token, ids, fn }];
       recompute();
 
-      const job = async () => {
-        const fresh = await fetchStudents();
-        serverRef.current = fresh;
+      const writeAll = async () => {
         for (const id of ids) {
           const server = serverRef.current.find((s) => s.id === id);
           if (!server) continue; // 다른 기기에서 삭제됨
@@ -162,6 +163,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const saved = await patchStudent(id, patch);
           const merged = saved && saved.id ? saved : { ...server, ...patch };
           serverRef.current = serverRef.current.map((s) => (s.id === id ? merged : s));
+        }
+      };
+      const job = async () => {
+        // 다른 기기에서 입력한 내용을 덮어쓰지 않도록 저장 직전에 최신본을 받음
+        // (방금 저장에 성공한 직후의 연속 입력은 이미 최신이므로 생략)
+        if (Date.now() - syncedAtRef.current > 1500) {
+          serverRef.current = await fetchStudents();
+        }
+        try {
+          await writeAll();
+          syncedAtRef.current = Date.now();
+        } catch (e) {
+          syncedAtRef.current = 0; // 실패하면 다음 저장 때 반드시 최신본부터
+          throw e;
         }
       };
 

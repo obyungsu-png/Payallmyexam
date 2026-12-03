@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { AlertTriangle, Download, Receipt as ReceiptIcon, Send } from 'lucide-react';
 import type { SchoolType } from '../types';
@@ -18,10 +18,17 @@ type StatusFilter = 'all' | 'unissued' | 'unpaid' | 'paid';
 
 export function Billing() {
   const { students, settings, calc, loading, mutateMany } = useStore();
-  const [month, setMonth] = useState(toMonthKey(new Date()));
+  const [params] = useSearchParams();
+  const [month, setMonth] = useState(() => {
+    const m = params.get('month');
+    return m && /^\d{4}-\d{2}$/.test(m) ? m : toMonthKey(new Date());
+  });
   const [scope, setScope] = useState<Scope>('all');
   const [grade, setGrade] = useState<string>('');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const [status, setStatus] = useState<StatusFilter>(() => {
+    const s = params.get('status');
+    return s === 'unissued' || s === 'unpaid' || s === 'paid' ? s : 'all';
+  });
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   const families = useMemo(() => {
@@ -35,7 +42,7 @@ export function Billing() {
   const visible = scoped
     .filter((f) => !grade || (f.primary.grade || '') === grade)
     .filter((f) =>
-      status === 'all' ? true : status === 'unissued' ? !f.issued : status === 'unpaid' ? !f.paid : f.paid,
+      status === 'all' ? true : status === 'unissued' ? !f.issued : status === 'unpaid' ? f.issued && !f.paid : f.paid,
     );
 
   // 학교 → 학년 묶음과 소계

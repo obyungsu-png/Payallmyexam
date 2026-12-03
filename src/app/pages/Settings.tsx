@@ -83,6 +83,20 @@ export function Settings() {
             <input className={inputClass} value={draft.bankHolder} onChange={(e) => set({ bankHolder: e.target.value })} />
           </Field>
         </div>
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3">
+          <input
+            type="checkbox"
+            className="mt-1 h-5 w-5 accent-stone-900"
+            checked={draft.shareLink}
+            onChange={(e) => set({ shareLink: e.target.checked })}
+          />
+          <span className="text-sm">
+            <b>안내문에 명세서 링크 넣기</b>
+            <span className="mt-0.5 block text-xs text-stone-500">
+              링크를 받은 사람은 이 앱의 다른 화면(다른 학생 정보)도 열 수 있습니다. 학부모에게는 명세서 화면의 "이미지"로 보내는 것을 권장합니다.
+            </span>
+          </span>
+        </label>
         <Field label="명세서 안내 문구">
           <textarea
             className="min-h-[84px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-base outline-none focus:border-stone-900"

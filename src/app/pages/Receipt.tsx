@@ -1,13 +1,14 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowLeft, Copy, Printer, Share2 } from 'lucide-react';
+import { ArrowLeft, Copy, ImageDown, Loader2, Printer } from 'lucide-react';
 import { useStore } from '../data/store';
 import { dotDate, shiftMonth, shortDate, toDateKey, todayKey } from '../lib/dates';
 import { duration, num, signedWon, won } from '../lib/format';
 import { receiptNo, type StudentMonth } from '../lib/tuition';
 import { buildStatement, familyTagline, monthName, periodLabel, plannedNote, statementText, timeline } from '../lib/statement';
 import { cx } from '../components/kit';
+import { elementToPng, shareOrDownload } from '../lib/snapshot';
 
 const PAY_METHOD = { transfer: '계좌이체', card: '카드', cash: '현금' } as const;
 
@@ -17,6 +18,28 @@ export function Receipt() {
   const studentId = decodeURIComponent(id);
 
   const st = useMemo(() => buildStatement(students, studentId, month, calc), [students, studentId, month, calc]);
+
+  // 이미지는 미리 만들어 둡니다 (휴대폰 공유 시트는 누르는 즉시 열어야 해서)
+  const articleRef = useRef<HTMLElement>(null);
+  const imageRef = useRef<{ blob: Blob; ver: number } | null>(null);
+  const verRef = useRef(0);
+  const [imageBusy, setImageBusy] = useState(false);
+  useEffect(() => {
+    const ver = ++verRef.current;
+    imageRef.current = null;
+    if (!st) return;
+    const t = window.setTimeout(async () => {
+      try {
+        await document.fonts?.ready;
+        if (!articleRef.current || ver !== verRef.current) return;
+        const blob = await elementToPng(articleRef.current);
+        if (ver === verRef.current) imageRef.current = { blob, ver };
+      } catch {
+        /* 누를 때 다시 시도 */
+      }
+    }, 700);
+    return () => window.clearTimeout(t);
+  }, [st, settings]);
 
   if (loading) return <div className="flex min-h-dvh items-center justify-center text-stone-400">불러오는 중…</div>;
   if (!st) return <div className="flex min-h-dvh items-center justify-center text-stone-500">명세서를 찾을 수 없습니다</div>;
@@ -32,9 +55,10 @@ export function Receipt() {
   const title = paid ? '수업료 영수증' : '수업료 청구서';
   const note = plannedNote(family, month);
   const link = window.location.href;
+  const fileName = `${family.name}_${monthName(month)}_${title.replace(' ', '')}.png`;
 
   const copy = async () => {
-    const text = statementText(st, month, settings, link);
+    const text = statementText(st, month, settings, settings.shareLink ? link : undefined);
     try {
       await navigator.clipboard.writeText(text);
       toast.success('안내문을 복사했습니다');
@@ -42,15 +66,24 @@ export function Receipt() {
       window.prompt('아래 내용을 복사하세요', text);
     }
   };
-  const share = async () => {
-    const text = statementText(st, month, settings);
-    if (navigator.share) {
+  const shareImage = async () => {
+    if (imageBusy) return;
+    let blob = imageRef.current?.ver === verRef.current ? imageRef.current.blob : null;
+    if (!blob) {
+      if (!articleRef.current) return;
+      setImageBusy(true);
       try {
-        await navigator.share({ title: `${family.name} ${monthName(month)} ${title}`, text, url: link });
+        blob = await elementToPng(articleRef.current);
+        imageRef.current = { blob, ver: verRef.current };
       } catch {
-        /* 취소 */
+        toast.error('이미지를 만들지 못했습니다. 인쇄·PDF를 이용해주세요.');
+        return;
+      } finally {
+        setImageBusy(false);
       }
-    } else copy();
+    }
+    const result = await shareOrDownload(blob, fileName, `${family.name} ${monthName(month)} ${title}`);
+    if (result === 'downloaded') toast.success('이미지를 저장했습니다. 카카오톡에서 사진으로 보내세요.');
   };
 
   return (
@@ -65,17 +98,23 @@ export function Receipt() {
           <button onClick={copy} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold">
             <Copy className="h-4 w-4" /> <span className="hidden sm:inline">문자</span> 복사
           </button>
-          <button onClick={share} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold sm:hidden">
-            <Share2 className="h-4 w-4" /> 공유
+          <button onClick={() => window.print()} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold">
+            <Printer className="h-4 w-4" /> <span className="hidden sm:inline">인쇄·PDF</span>
+            <span className="sm:hidden">PDF</span>
           </button>
-          <button onClick={() => window.print()} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-stone-900 px-3 text-sm font-bold text-white">
-            <Printer className="h-4 w-4" /> 인쇄·PDF
+          <button
+            onClick={shareImage}
+            disabled={imageBusy}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 text-sm font-bold text-white disabled:opacity-60"
+          >
+            {imageBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageDown className="h-4 w-4" />} 이미지
+            <span className="hidden sm:inline">저장·공유</span>
           </button>
         </div>
       </div>
 
       <div className="mx-auto max-w-[820px] px-3 py-5 sm:px-6 sm:py-8 print:max-w-none print:p-0">
-        <article className="receipt relative overflow-hidden rounded-xl bg-white px-5 py-7 shadow-sm sm:px-12 sm:py-12 print:rounded-none print:px-0 print:py-0 print:shadow-none">
+        <article ref={articleRef} className="receipt relative overflow-hidden rounded-xl bg-white px-5 py-7 shadow-sm sm:px-12 sm:py-12 print:rounded-none print:px-0 print:py-0 print:shadow-none">
           {/* 머리말 */}
           <header className="flex items-start justify-between gap-4 border-b-2 border-stone-900 pb-5">
             <div className="min-w-0">
@@ -186,7 +225,7 @@ export function Receipt() {
             )}
           </footer>
         </article>
-        <p className="mt-4 text-center text-xs text-stone-400 print:hidden">휴대폰에서는 "공유", PC에서는 "인쇄·PDF"로 저장해 보내실 수 있습니다.</p>
+        <p className="mt-4 text-center text-xs text-stone-400 print:hidden">"이미지"를 누르면 카카오톡 등으로 바로 보낼 수 있습니다 (PC에서는 파일로 저장).</p>
       </div>
     </div>
   );

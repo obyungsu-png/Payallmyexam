@@ -128,7 +128,7 @@ export function FamilySheet({
     const link = `${window.location.origin}${receiptPath(monthKey, primaryId)}`;
     const st = buildStatement(students, primaryId, monthKey, calc);
     if (!st) return;
-    const text = statementText(st, monthKey, settings, link);
+    const text = statementText(st, monthKey, settings, settings.shareLink ? link : undefined);
     try {
       await navigator.clipboard.writeText(text);
       toast.success('안내문을 복사했습니다. 카카오톡에 붙여넣기 하세요.');
@@ -151,7 +151,7 @@ export function FamilySheet({
         footer={
           <div className="flex gap-2">
             <Button variant="outline" size="lg" className="flex-1" onClick={() => navigate(receiptPath(monthKey, primaryId))}>
-              <FileText className="h-4 w-4" /> 명세서
+              <FileText className="h-4 w-4" /> 명세서·이미지
             </Button>
             <Button variant="outline" size="lg" className="flex-1" onClick={copyText}>
               <Copy className="h-4 w-4" /> 문자 복사

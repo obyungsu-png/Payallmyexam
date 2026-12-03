@@ -11,6 +11,7 @@ import {
   CornerDownLeft,
   Plus,
   RotateCcw,
+  Wallet,
 } from 'lucide-react';
 import { useStore } from '../data/store';
 import type { LessonEvent } from '../types';
@@ -20,6 +21,7 @@ import {
   monthKeyOf,
   sendDateOf,
   shiftDate,
+  shiftMonth,
   shortDate,
   todayKey,
   toMonthKey,
@@ -53,6 +55,22 @@ export function Today() {
   const families = useMemo(() => groupFamilies(computeMonthAll(students, month, calc)), [students, month, calc]);
   const expected = families.reduce((s, f) => s + f.total, 0);
   const notIssued = families.filter((f) => !f.issued && f.ready).length;
+
+  // 입금 대기: 발송했는데 아직 입금 확인이 안 된 집 (지난달 + 이번 달)
+  const prevMonth = shiftMonth(month, -1);
+  const unpaid = useMemo(() => {
+    const list = [prevMonth, month].flatMap((mk) =>
+      groupFamilies(computeMonthAll(students, mk, calc))
+        .filter((f) => f.issued && !f.paid && f.due > 0)
+        .map((f) => ({ monthKey: mk, f })),
+    );
+    return {
+      count: list.length,
+      amount: list.reduce((s, x) => s + x.f.due, 0),
+      oldest: list[0]?.monthKey,
+      prevCount: list.filter((x) => x.monthKey === prevMonth).length,
+    };
+  }, [students, month, prevMonth, calc]);
 
   const absentCount = lessons.filter((l) => l.deducted > 0).length;
 
@@ -166,6 +184,23 @@ export function Today() {
         </div>
         <Arrow className="h-4 w-4 opacity-70" />
       </Link>
+
+      {unpaid.count > 0 && (
+        <Link
+          to={`/billing?month=${unpaid.oldest}&status=unpaid`}
+          className="flex items-center gap-3 rounded-2xl border border-stone-200/70 bg-white px-4 py-3.5"
+        >
+          <Wallet className="h-5 w-5 shrink-0 text-stone-500" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-extrabold">입금 확인 대기 {unpaid.count}건</div>
+            <div className="text-xs text-stone-500">
+              {won(unpaid.amount)}
+              {unpaid.prevCount > 0 && ` · ${Number(prevMonth.slice(5))}월분 ${unpaid.prevCount}건 포함`}
+            </div>
+          </div>
+          <Arrow className="h-4 w-4 text-stone-400" />
+        </Link>
+      )}
 
       {unconverted > 0 && (
         <Link to="/students/convert" className="flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-amber-900">
