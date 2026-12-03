@@ -1,0 +1,175 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { toast } from 'sonner';
+import { ArrowRight, Minus, Plus } from 'lucide-react';
+import type { SchoolType } from '../types';
+import { useStore } from '../data/store';
+import { monthLabel, sendDateOf, shiftMonth, shortDate, toMonthKey } from '../lib/dates';
+import { won } from '../lib/format';
+import { SCHOOL_LABEL } from '../lib/school';
+import { rateFor } from '../lib/tuition';
+import { needsMigration } from '../lib/migration';
+import type { AppSettings } from '../lib/settings';
+import type { Rounding } from '../lib/tuition';
+import { AmountInput, Button, Card, Field, inputClass, PageHeader, Segmented } from '../components/kit';
+
+export function Settings() {
+  const { settings, updateSettings, students, mutateMany } = useStore();
+  const [draft, setDraft] = useState<AppSettings>(settings);
+  const thisMonth = toMonthKey(new Date());
+  const [applyFrom, setApplyFrom] = useState(thisMonth);
+
+  useEffect(() => setDraft(settings), [settings]);
+
+  const set = (patch: Partial<AppSettings>) => setDraft((d) => ({ ...d, ...patch }));
+  const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
+
+  const save = async () => {
+    await updateSettings(draft);
+    toast.success('설정을 저장했습니다');
+  };
+
+  // 기본 단가가 바뀐 학교의 (예외가 아닌) 학생들에게 새 단가 적용
+  const rateTargets = (type: SchoolType) =>
+    students.filter(
+      (s) => !needsMigration(s) && s.schoolType === type && !s.customRate && rateFor(s, applyFrom) !== draft.defaultRates[type],
+    );
+
+  const applyRates = async (type: SchoolType) => {
+    const targets = rateTargets(type);
+    if (targets.length === 0) return;
+    const rate = draft.defaultRates[type];
+    if (!window.confirm(`${SCHOOL_LABEL[type]} 학생 ${targets.length}명의 시간당 단가를 ${monthLabel(applyFrom)}부터 ${won(rate)}으로 바꿀까요?\n(예외 단가 학생은 제외, 이전 달 정산은 그대로)`)) return;
+    await updateSettings(draft);
+    const ok = await mutateMany(
+      targets.map((s) => s.id),
+      (s) => {
+        const prev = rateFor(s, shiftMonth(applyFrom, -1)) || s.hourlyRate || rate;
+        const history = s.rateHistory?.length ? s.rateHistory : [{ from: '0000-01', rate: prev }];
+        const next = [...history.filter((h) => h.from < applyFrom), { from: applyFrom, rate }];
+        return { rateHistory: next, hourlyRate: rateFor({ ...s, rateHistory: next }, thisMonth) };
+      },
+    );
+    if (ok) toast.success(`${targets.length}명 단가를 변경했습니다`);
+  };
+
+  const unconverted = students.filter(needsMigration).length;
+
+  return (
+    <div className="space-y-5 pb-10">
+      <PageHeader title="설정" sub="모든 기기(휴대폰·PC)에 함께 적용됩니다" />
+
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-extrabold">학원 정보 · 명세서에 표시</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="학원 이름">
+            <input className={inputClass} value={draft.academyName} onChange={(e) => set({ academyName: e.target.value })} placeholder="예: 올마이 영어" />
+          </Field>
+          <Field label="선생님 이름">
+            <input className={inputClass} value={draft.teacherName} onChange={(e) => set({ teacherName: e.target.value })} />
+          </Field>
+          <Field label="연락처">
+            <input className={inputClass} type="tel" value={draft.academyPhone} onChange={(e) => set({ academyPhone: e.target.value })} placeholder="010-0000-0000" />
+          </Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="은행">
+            <input className={inputClass} value={draft.bankName} onChange={(e) => set({ bankName: e.target.value })} placeholder="예: 국민은행" />
+          </Field>
+          <Field label="계좌번호">
+            <input className={inputClass} inputMode="numeric" value={draft.bankAccount} onChange={(e) => set({ bankAccount: e.target.value })} />
+          </Field>
+          <Field label="예금주">
+            <input className={inputClass} value={draft.bankHolder} onChange={(e) => set({ bankHolder: e.target.value })} />
+          </Field>
+        </div>
+        <Field label="명세서 안내 문구">
+          <textarea
+            className="min-h-[84px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-base outline-none focus:border-stone-900"
+            value={draft.receiptNote}
+            onChange={(e) => set({ receiptNote: e.target.value })}
+          />
+        </Field>
+      </Card>
+
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-extrabold">수업료 계산</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {(['korean', 'international'] as const).map((t) => (
+            <Field key={t} label={`${SCHOOL_LABEL[t]} 시간당 단가`}>
+              <AmountInput value={draft.defaultRates[t]} onChange={(v) => set({ defaultRates: { ...draft.defaultRates, [t]: v || 0 } })} />
+              {rateTargets(t).length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
+                  <span className="flex-1">
+                    기존 학생 {rateTargets(t).length}명은 다른 단가입니다
+                  </span>
+                  <select value={applyFrom} onChange={(e) => setApplyFrom(e.target.value)} className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm">
+                    {[0, 1].map((n) => (
+                      <option key={n} value={shiftMonth(thisMonth, n)}>
+                        {monthLabel(shiftMonth(thisMonth, n))}부터
+                      </option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="dark" onClick={() => applyRates(t)}>
+                    일괄 적용
+                  </Button>
+                </div>
+              )}
+            </Field>
+          ))}
+        </div>
+        <p className="text-xs text-stone-500">새 학생을 등록할 때 자동으로 들어가는 단가입니다. 예외 학생은 학생 정보에서 "예외 단가"로 따로 정합니다.</p>
+
+        <Field label="수업료 발송일">
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-stone-600">말일</span>
+            <button
+              onClick={() => set({ sendOffsetDays: Math.max(0, draft.sendOffsetDays - 1) })}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200"
+              aria-label="하루 줄이기"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="w-8 text-center text-lg font-extrabold tabular-nums">{draft.sendOffsetDays}</span>
+            <button
+              onClick={() => set({ sendOffsetDays: Math.min(10, draft.sendOffsetDays + 1) })}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200"
+              aria-label="하루 늘리기"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <span className="text-sm text-stone-600">일 전 · 이번 달 {shortDate(sendDateOf(thisMonth, draft.sendOffsetDays))}</span>
+          </div>
+        </Field>
+
+        <Field label="원 단위 정리" hint="80분 수업처럼 나누어떨어지지 않을 때">
+          <Segmented
+            full
+            size="sm"
+            value={String(draft.rounding)}
+            onChange={(v) => set({ rounding: Number(v) as Rounding })}
+            options={[
+              { value: '1', label: '1원 (반올림)' },
+              { value: '10', label: '10원 미만 버림' },
+              { value: '100', label: '100원 미만 버림' },
+              { value: '1000', label: '1,000원 미만 버림' },
+            ]}
+          />
+        </Field>
+      </Card>
+
+      {unconverted > 0 && (
+        <Link to="/students/convert" className="flex items-center justify-between rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm font-bold text-amber-900">
+          기존 학생 {unconverted}명 시간제 전환
+          <ArrowRight className="h-4 w-4" />
+        </Link>
+      )}
+
+      <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] md:bottom-4">
+        <Button variant="dark" size="lg" className="w-full shadow-lg" onClick={save} disabled={!dirty}>
+          {dirty ? '설정 저장' : '저장됨'}
+        </Button>
+      </div>
+    </div>
+  );
+}

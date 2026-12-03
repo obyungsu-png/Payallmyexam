@@ -1,269 +1,104 @@
-import { Student, WeeklySchedule, AttendanceRecord, PerformanceItem, PaymentStatus } from '../types';
+import type { AttendanceRecord, DayKey, PerformanceItem, Student, WeeklySchedule } from '../types';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 
+// 기존에 배포된 Supabase Edge Function API를 그대로 사용합니다.
+// (서버 재배포 없이 동작하도록, 새 정보는 모두 학생 객체 안에 저장)
 const API_BASE = `https://${projectId}.supabase.co/functions/v1/make-server-a8a911aa`;
 
-// Helper function to make API calls
-async function apiCall(endpoint: string, options: RequestInit = {}) {
-  try {
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${publicAnonKey}`,
-        ...options.headers,
-      },
-    });
+// undefined 값도 서버에서 지워지도록 null로 보냄 (JSON은 undefined 필드를 빼버림)
+const toJson = (data: unknown) => JSON.stringify(data, (_k, v) => (v === undefined ? null : v));
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      let errorMessage = 'API request failed';
-      try {
-        const errorJson = JSON.parse(errorText);
-        errorMessage = errorJson.error || errorMessage;
-      } catch {
-        errorMessage = errorText || errorMessage;
-      }
-      console.error(`API Error (${endpoint}):`, {
-        status: response.status,
-        statusText: response.statusText,
-        error: errorMessage,
-      });
-      throw new Error(errorMessage);
+async function apiCall<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${publicAnonKey}`,
+      ...options.headers,
+    },
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    let message = text || `HTTP ${response.status}`;
+    try {
+      message = JSON.parse(text).error || message;
+    } catch {
+      /* not json */
     }
-
-    return response.json();
-  } catch (error) {
-    console.error(`Network Error (${endpoint}):`, {
-      error,
-      apiBase: API_BASE,
-      endpoint,
-      fullUrl: `${API_BASE}${endpoint}`,
-    });
-    throw error;
+    console.error(`API Error (${endpoint})`, response.status, message);
+    throw new Error(message);
   }
+  return response.json();
 }
 
 // ============ Students ============
-export const getStudents = async (): Promise<Student[]> => {
-  try {
-    const data = await apiCall('/students');
-    return data.students || [];
-  } catch (error) {
-    console.error('Error fetching students:', error);
-    return [];
-  }
-};
-
-export const saveStudents = async (students: Student[]): Promise<void> => {
-  // This function is not used with API-based storage
-  console.warn('saveStudents is deprecated with API storage');
-};
-
-export const addStudent = async (data: Omit<Student, 'id' | 'createdAt'>): Promise<Student> => {
-  try {
-    const students = await getStudents();
-    
-    // displayName이 없으면 name에서 추출
-    const displayName = data.displayName || data.name;
-    
-    // 같은 displayName과 subject를 가진 학생이 있는지 확인
-    const existingWithSameSubject = students.filter(
-      s => s.displayName === displayName && s.subject === data.subject
-    );
-    
-    let finalName = data.name;
-    
-    // 만약 name에 A, B가 없고 이미 같은 과목이 있다면 자동으로 접미사 추가
-    if (!data.name.match(/[A-Z]$/) && existingWithSameSubject.length > 0) {
-      // A, B, C... 중 사용 가능한 것 찾기
-      const usedSuffixes = existingWithSameSubject
-        .map(s => s.name.match(/([A-Z])$/)?.[1])
-        .filter(Boolean);
-      
-      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-      for (const char of alphabet) {
-        if (!usedSuffixes.includes(char)) {
-          finalName = displayName + char;
-          break;
-        }
-      }
-    }
-    
-    const response = await apiCall('/students', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...data,
-        name: finalName,
-        displayName: displayName,
-      }),
-    });
-    
-    return response.student;
-  } catch (error) {
-    console.error('Error adding student:', error);
-    throw error;
-  }
-};
-
-export const updateStudent = async (id: string, updates: Partial<Student>): Promise<void> => {
-  try {
-    await apiCall(`/students/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(updates),
-    });
-  } catch (error) {
-    console.error('Error updating student:', error);
-    throw error;
-  }
-};
-
-export const deleteStudent = async (id: string): Promise<void> => {
-  try {
-    await apiCall(`/students/${id}`, {
-      method: 'DELETE',
-    });
-  } catch (error) {
-    console.error('Error deleting student:', error);
-    throw error;
-  }
-};
-
-// ============ Schedule ============
-export const getSchedule = async (): Promise<WeeklySchedule> => {
-  try {
-    const data = await apiCall('/schedules');
-    return data.schedules || {};
-  } catch (error) {
-    console.error('Error fetching schedules:', error);
-    return {};
-  }
-};
-
-export const saveSchedule = async (schedule: WeeklySchedule): Promise<void> => {
-  // This function is not used with API-based storage
-  console.warn('saveSchedule is deprecated with API storage');
-};
-
-export const updateStudentSchedule = async (studentId: string, schedule: WeeklySchedule[string]): Promise<void> => {
-  try {
-    await apiCall(`/schedules/${studentId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ schedule }),
-    });
-  } catch (error) {
-    console.error('Error updating student schedule:', error);
-    throw error;
-  }
-};
-
-// ============ Attendance ============
-export const getAttendance = async (): Promise<AttendanceRecord[]> => {
-  try {
-    const data = await apiCall('/attendance');
-    return data.attendance || [];
-  } catch (error) {
-    console.error('Error fetching attendance:', error);
-    return [];
-  }
-};
-
-export const saveAttendance = async (attendance: AttendanceRecord[]): Promise<void> => {
-  // This function is not used with API-based storage
-  console.warn('saveAttendance is deprecated with API storage');
-};
-
-export const markAttendance = async (studentId: string, date: string, status: 'present' | 'absent'): Promise<void> => {
-  try {
-    await apiCall('/attendance', {
-      method: 'POST',
-      body: JSON.stringify({ studentId, date, status }),
-    });
-  } catch (error) {
-    console.error('Error marking attendance:', error);
-    throw error;
-  }
-};
-
-export const markPresent = async (studentId: string, date: string): Promise<void> => {
-  await markAttendance(studentId, date, 'present');
-};
-
-export const removeAttendance = async (studentId: string, date: string): Promise<void> => {
-  try {
-    await apiCall(`/attendance/${studentId}/${date}`, {
-      method: 'DELETE',
-    });
-  } catch (error) {
-    console.error('Error removing attendance:', error);
-    throw error;
-  }
-};
-
-export const getAttendanceForMonth = async (studentId: string, year: number, month: number): Promise<AttendanceRecord[]> => {
-  const attendance = await getAttendance();
-  return attendance.filter(a => {
-    if (a.studentId !== studentId) return false;
-    const date = new Date(a.date);
-    return date.getFullYear() === year && date.getMonth() === month;
-  });
-};
-
-// ============ Billing Adjustments ============
-export interface BillingAdjustment {
-  studentId: string;
-  year: number;
-  month: number;
-  adjustedAmount: number;
+export async function fetchStudents(): Promise<Student[]> {
+  const data = await apiCall<{ students: Student[] }>('/students');
+  return (data.students || []).filter((s) => s && typeof s.id === 'string');
 }
 
-export const getBillingAdjustments = async (): Promise<BillingAdjustment[]> => {
-  try {
-    const data = await apiCall('/billing-adjustments');
-    return data.adjustments || [];
-  } catch (error) {
-    console.error('Error fetching billing adjustments:', error);
-    return [];
-  }
-};
+export async function createStudent(data: Omit<Student, 'id' | 'createdAt'>): Promise<Student> {
+  const res = await apiCall<{ student: Student }>('/students', {
+    method: 'POST',
+    body: toJson(data),
+  });
+  return res.student;
+}
 
-export const saveBillingAdjustments = async (adjustments: BillingAdjustment[]): Promise<void> => {
-  // This function is not used with API-based storage
-  console.warn('saveBillingAdjustments is deprecated with API storage');
-};
+/** 서버는 최상위 필드 단위로 병합합니다: { ...기존, ...patch } */
+export async function patchStudent(id: string, patch: Partial<Student>): Promise<Student> {
+  const res = await apiCall<{ student: Student }>(`/students/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: toJson(patch),
+  });
+  return res.student;
+}
 
-export const getBillingAdjustment = async (studentId: string, year: number, month: number): Promise<number | null> => {
-  const adjustments = await getBillingAdjustments();
-  const adjustment = adjustments.find(
-    a => a.studentId === studentId && a.year === year && a.month === month
-  );
-  return adjustment ? adjustment.adjustedAmount : null;
-};
+export async function removeStudent(id: string): Promise<void> {
+  await apiCall(`/students/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
 
-export const setBillingAdjustment = async (studentId: string, year: number, month: number, adjustedAmount: number): Promise<void> => {
-  try {
-    await apiCall('/billing-adjustments', {
-      method: 'POST',
-      body: JSON.stringify({ studentId, year, month, adjustedAmount }),
-    });
-  } catch (error) {
-    console.error('Error setting billing adjustment:', error);
-    throw error;
-  }
-};
+// ============ 이전 버전 데이터 (전환용 읽기 + 호환용 쓰기) ============
+export async function fetchLegacySchedules(): Promise<WeeklySchedule> {
+  const data = await apiCall<{ schedules: WeeklySchedule }>('/schedules');
+  const out: WeeklySchedule = {};
+  Object.entries(data.schedules || {}).forEach(([id, v]) => {
+    if (id.startsWith('student:')) out[id] = v;
+  });
+  return out;
+}
 
-export const removeBillingAdjustment = async (studentId: string, year: number, month: number): Promise<void> => {
-  try {
-    await apiCall(`/billing-adjustments/${studentId}/${year}/${month}`, {
-      method: 'DELETE',
-    });
-  } catch (error) {
-    console.error('Error removing billing adjustment:', error);
-    throw error;
-  }
-};
+export async function fetchLegacyAttendance(): Promise<AttendanceRecord[]> {
+  const data = await apiCall<{ attendance: AttendanceRecord[] }>('/attendance');
+  return data.attendance || [];
+}
 
-// ============ Performance / School Events ============
+/** 이전 화면/버전과의 호환을 위해 요일 on/off만 기존 스케줄 API에도 기록 */
+export async function putLegacySchedule(studentId: string, days: Record<DayKey, boolean>): Promise<void> {
+  await apiCall(`/schedules/${encodeURIComponent(studentId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ schedule: days }),
+  });
+}
+
+// ============ 공용 설정 (모든 기기에서 같은 설정을 쓰도록 서버에 저장) ============
+// 기존 스케줄 API는 키별로 임의의 JSON을 저장할 수 있어, 예약된 키 하나를 설정 저장소로 씁니다.
+const SETTINGS_DOC_ID = '__app_settings__';
+
+export async function fetchSharedSettings<T>(): Promise<T | null> {
+  const data = await apiCall<{ schedules: Record<string, unknown> }>('/schedules');
+  const doc = data.schedules?.[SETTINGS_DOC_ID];
+  return doc && typeof doc === 'object' ? (doc as T) : null;
+}
+
+export async function saveSharedSettings<T>(settings: T): Promise<void> {
+  await apiCall(`/schedules/${SETTINGS_DOC_ID}`, {
+    method: 'PUT',
+    body: JSON.stringify({ schedule: settings }),
+  });
+}
+
+// ============ 수행평가 / 학교 일정 (이 기기에만 저장) ============
 const PERFORMANCE_EVENTS_KEY = 'academy_performance_events';
 
 export const getPerformanceEvents = async (): Promise<PerformanceItem[]> => {
@@ -299,44 +134,4 @@ export const deletePerformanceEvent = async (id: string): Promise<void> => {
   await savePerformanceEvents(current.filter((event) => event.id !== id));
 };
 
-// ============ Payment Status ============
-export const getPaymentStatuses = async (): Promise<PaymentStatus[]> => {
-  try {
-    const data = await apiCall('/payment-statuses');
-    return data.statuses || [];
-  } catch (error) {
-    console.error('Error fetching payment statuses:', error);
-    return [];
-  }
-};
-
-export const getPaymentStatus = async (studentId: string, year: number, month: number): Promise<boolean> => {
-  const statuses = await getPaymentStatuses();
-  const status = statuses.find(
-    s => s.studentId === studentId && s.year === year && s.month === month
-  );
-  return status ? status.isPaid : false;
-};
-
-export const setPaymentStatus = async (studentId: string, year: number, month: number, isPaid: boolean): Promise<void> => {
-  try {
-    await apiCall('/payment-statuses', {
-      method: 'POST',
-      body: JSON.stringify({ studentId, year, month, isPaid }),
-    });
-  } catch (error) {
-    console.error('Error setting payment status:', error);
-    throw error;
-  }
-};
-
-export const removePaymentStatus = async (studentId: string, year: number, month: number): Promise<void> => {
-  try {
-    await apiCall(`/payment-statuses/${studentId}/${year}/${month}`, {
-      method: 'DELETE',
-    });
-  } catch (error) {
-    console.error('Error removing payment status:', error);
-    throw error;
-  }
-};
+export const getStudents = fetchStudents;

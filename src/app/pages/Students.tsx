@@ -1,462 +1,208 @@
-import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Users, ChevronDown, ChevronRight, Check, X } from 'lucide-react';
-import { Student } from '../types';
-import { getStudents, addStudent, updateStudent, deleteStudent } from '../utils/storage';
-import { getClasses, getOrCreateClass, getClassColor, renameClass } from '../utils/classes';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { AlertTriangle, Plus, Search, Users } from 'lucide-react';
+import type { SchoolType, Student } from '../types';
+import { useStore } from '../data/store';
+import { DAY_KEYS, DAY_LABEL, dotDate, todayKey, toMonthKey } from '../lib/dates';
+import { duration, durationShort, won } from '../lib/format';
+import { gradeLabel, gradeOrder, schoolOrder, SCHOOL_LABEL } from '../lib/school';
+import { lessonsOn, rateFor, weeklyMinutes } from '../lib/tuition';
+import { needsMigration } from '../lib/migration';
+import { compareStudents } from '../lib/day';
+import { Button, Card, cx, Empty, PageHeader, SchoolBadge, Segmented } from '../components/kit';
+import { StudentSheet } from '../components/StudentSheet';
 
-interface GroupedStudents {
-  [className: string]: Student[];
-}
+type Scope = 'all' | SchoolType;
 
 export function Students() {
-  const [students, setStudents] = useState<Student[]>([]);
-  const [groupedStudents, setGroupedStudents] = useState<GroupedStudents>({});
-  const [expandedClasses, setExpandedClasses] = useState<Set<string>>(new Set());
-  const [editingClassName, setEditingClassName] = useState<string | null>(null);
-  const [newClassName, setNewClassName] = useState('');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
-  const [formData, setFormData] = useState({
-    name: '',
-    phoneNumber: '',
-    pricePerClass: '',
-    className: '',
-    subject: '',
-    isFreeSchedule: false,
-  });
+  const { students, settings, loading } = useStore();
+  const [scope, setScope] = useState<Scope>('all');
+  const [status, setStatus] = useState<'active' | 'ended'>('active');
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<Student | undefined>();
+  const [open, setOpen] = useState(false);
+  const today = todayKey();
+  const month = toMonthKey(new Date());
 
-  useEffect(() => {
-    loadStudents();
-  }, []);
+  const converted = students.filter((s) => !needsMigration(s));
+  const unconverted = students.length - converted.length;
+  const isEnded = (s: Student) => Boolean(s.endDate && s.endDate < today);
+  const activeCount = converted.filter((s) => !isEnded(s)).length;
+  const endedCount = converted.length - activeCount;
 
-  const loadStudents = async () => {
-    const allStudents = await getStudents();
-    setStudents(allStudents);
-    groupStudentsByClass(allStudents);
-  };
+  const list = useMemo(() => {
+    const q = query.trim();
+    return converted
+      .filter((s) => (status === 'ended' ? isEnded(s) : !isEnded(s)))
+      .filter((s) => scope === 'all' || s.schoolType === scope)
+      .filter(
+        (s) =>
+          !q ||
+          s.displayName.includes(q) ||
+          s.subject.includes(q) ||
+          (s.grade || '').toLowerCase().includes(q.toLowerCase()) ||
+          (s.schoolName || '').includes(q) ||
+          (s.className || '').includes(q),
+      )
+      .sort(compareStudents);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [converted, scope, status, query]);
 
-  const groupStudentsByClass = (students: Student[]) => {
-    const grouped: GroupedStudents = {};
-    
-    students.forEach(student => {
-      const className = student.className || '반 미지정';
-      if (!grouped[className]) {
-        grouped[className] = [];
-      }
-      grouped[className].push(student);
-    });
-    
-    setGroupedStudents(grouped);
-    setExpandedClasses(new Set(Object.keys(grouped)));
-  };
-
-  const toggleClass = (className: string) => {
-    const newExpanded = new Set(expandedClasses);
-    if (newExpanded.has(className)) {
-      newExpanded.delete(className);
-    } else {
-      newExpanded.add(className);
+  // 학교 → 학년 묶음
+  const groups = useMemo(() => {
+    const map = new Map<string, { type?: SchoolType; grade?: string; items: Student[] }>();
+    for (const s of list) {
+      const key = `${s.schoolType || 'z'}|${s.grade || ''}`;
+      const g = map.get(key) || { type: s.schoolType, grade: s.grade, items: [] };
+      g.items.push(s);
+      map.set(key, g);
     }
-    setExpandedClasses(newExpanded);
+    return Array.from(map.values()).sort(
+      (a, b) => schoolOrder(a.type) - schoolOrder(b.type) || gradeOrder(a.grade) - gradeOrder(b.grade),
+    );
+  }, [list]);
+
+  const openStudent = (s?: Student) => {
+    setEditing(s);
+    setOpen(true);
   };
 
-  const openModal = (student?: Student) => {
-    if (student) {
-      setEditingStudent(student);
-      setFormData({
-        name: student.displayName,
-        phoneNumber: student.phoneNumber,
-        pricePerClass: student.pricePerClass.toString(),
-        className: student.className || '',
-        subject: student.subject || '',
-        isFreeSchedule: student.isFreeSchedule || false,
-      });
-    } else {
-      setEditingStudent(null);
-      setFormData({ name: '', phoneNumber: '', pricePerClass: '', className: '', subject: '', isFreeSchedule: false });
-    }
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setEditingStudent(null);
-    setFormData({ name: '', phoneNumber: '', pricePerClass: '', className: '', subject: '', isFreeSchedule: false });
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    const pricePerClass = parseFloat(formData.pricePerClass);
-    if (isNaN(pricePerClass) || pricePerClass <= 0) {
-      alert('유효한 수업료를 입력해주세요');
-      return;
-    }
-
-    if (formData.className.trim()) {
-      getOrCreateClass(formData.className.trim());
-    }
-
-    if (editingStudent) {
-      await updateStudent(editingStudent.id, {
-        displayName: formData.name,
-        phoneNumber: formData.phoneNumber,
-        pricePerClass,
-        className: formData.className.trim() || undefined,
-        subject: formData.subject.trim(),
-        isFreeSchedule: formData.isFreeSchedule,
-      });
-    } else {
-      await addStudent({
-        name: formData.name,
-        displayName: formData.name,
-        phoneNumber: formData.phoneNumber,
-        pricePerClass,
-        className: formData.className.trim() || undefined,
-        subject: formData.subject.trim(),
-        isFreeSchedule: formData.isFreeSchedule,
-      });
-    }
-
-    await loadStudents();
-    closeModal();
-  };
-
-  const handleDelete = async (id: string, name: string) => {
-    if (confirm(`${name} 학생을 삭제하시겠습니까?`)) {
-      await deleteStudent(id);
-      await loadStudents();
-    }
-  };
-
-  const startEditingClassName = (className: string) => {
-    if (className === '반 미지정') return;
-    setEditingClassName(className);
-    setNewClassName(className);
-  };
-
-  const saveClassName = async (oldClassName: string) => {
-    if (!newClassName.trim() || newClassName === oldClassName) {
-      setEditingClassName(null);
-      return;
-    }
-
-    renameClass(oldClassName, newClassName.trim());
-    
-    const studentsInClass = students.filter(s => s.className === oldClassName);
-    for (const student of studentsInClass) {
-      await updateStudent(student.id, { className: newClassName.trim() });
-    }
-
-    setEditingClassName(null);
-    await loadStudents();
-  };
-
-  const cancelEditingClassName = () => {
-    setEditingClassName(null);
-    setNewClassName('');
-  };
-
-  const classNames = Object.keys(groupedStudents).sort((a, b) => {
-    if (a === '반 미지정') return 1;
-    if (b === '반 미지정') return -1;
-    return a.localeCompare(b);
-  });
+  const count = (t: SchoolType) => converted.filter((s) => !isEnded(s) && s.schoolType === t).length;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold text-[#2D2A26]">학생 관리</h2>
-          <p className="text-[#8A8478] mt-1">
-            총 {students.length}명 · {classNames.filter(c => c !== '반 미지정').length}개 반
-          </p>
+    <div className="space-y-4">
+      <PageHeader
+        title="학생"
+        sub={`수업 중 ${activeCount}명 · 한국학교 ${count('korean')} · 국제학교 ${count('international')}`}
+        right={
+          <Button variant="dark" onClick={() => openStudent()} className="hidden md:inline-flex">
+            <Plus className="h-4 w-4" /> 학생 등록
+          </Button>
+        }
+      />
+
+      {unconverted > 0 && (
+        <Link to="/students/convert" className="flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-amber-900">
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div className="flex-1 text-sm">
+            <b>기존 학생 {unconverted}명</b>은 회당 금액으로 저장되어 있습니다. 시간제로 전환해주세요.
+          </div>
+          <span className="text-sm font-bold">전환하기</span>
+        </Link>
+      )}
+
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        <Segmented
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: 'all', label: '전체' },
+            { value: 'korean', label: '한국학교' },
+            { value: 'international', label: '국제학교' },
+          ]}
+        />
+        <div className="relative flex-1">
+          <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-stone-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="이름, 학년, 학교, 반 검색"
+            className="h-11 w-full rounded-xl border border-stone-200 bg-white pr-3 pl-10 text-base outline-none focus:border-stone-900"
+          />
         </div>
-        <button
-          onClick={() => openModal()}
-          className="flex items-center gap-2 px-5 py-2.5 bg-[#F5C518] text-[#2D2A26] rounded-xl hover:bg-[#E5B616] transition-colors font-semibold shadow-sm"
-        >
-          <Plus className="w-5 h-5" />
-          학생 추가
-        </button>
+        <Segmented
+          size="sm"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: 'active', label: `수업 중 ${activeCount}` },
+            { value: 'ended', label: `종료 ${endedCount}` },
+          ]}
+        />
       </div>
 
-      {/* Empty State */}
-      {classNames.length === 0 ? (
-        <div className="bg-white rounded-2xl shadow-sm border border-[#F0EBE1] p-12 text-center">
-          <Users className="w-16 h-16 text-[#D9D3C7] mx-auto mb-4" />
-          <h3 className="text-lg font-medium text-[#2D2A26] mb-2">등록된 학생이 없습니다</h3>
-          <p className="text-[#8A8478] mb-4">빠른 입력 또는 학생 추가 버튼으로 학생을 등록하세요</p>
-          <button
-            onClick={() => openModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#F5C518] text-[#2D2A26] rounded-xl hover:bg-[#E5B616] transition-colors"
-          >
-            <Plus className="w-5 h-5" />
-            첫 학생 추가하기
-          </button>
-        </div>
-      ) : (
+      {loading ? (
         <div className="space-y-3">
-          {classNames.map(className => {
-            const classStudents = groupedStudents[className];
-            const isExpanded = expandedClasses.has(className);
-            const classColor = className === '반 미지정' ? '#9CA3AF' : getClassColor(className);
-            
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-2xl bg-white" />
+          ))}
+        </div>
+      ) : groups.length === 0 ? (
+        <Card>
+          <Empty icon={<Users className="h-12 w-12" />} title={status === 'ended' ? '수업을 종료한 학생이 없습니다' : '학생이 없습니다'}>
+            {status === 'active' && '오른쪽 아래 + 버튼으로 학생을 등록하세요'}
+          </Empty>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {groups.map((g) => {
+            const weekly = g.items.reduce((s, x) => s + weeklyMinutes(lessonsOn(x, today)), 0);
             return (
-              <div key={className} className="bg-white rounded-2xl shadow-sm border border-[#F0EBE1] overflow-hidden">
-                {/* Class Header */}
-                <div
-                  className="flex items-center gap-3 px-5 py-3.5 cursor-pointer select-none hover:bg-[#FAFAF8] transition-colors"
-                  onClick={() => toggleClass(className)}
-                >
-                  {isExpanded ? (
-                    <ChevronDown className="w-4 h-4 text-[#8A8478] flex-shrink-0" />
-                  ) : (
-                    <ChevronRight className="w-4 h-4 text-[#8A8478] flex-shrink-0" />
-                  )}
-
-                  <div
-                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: classColor }}
-                  />
-                  
-                  {editingClassName === className ? (
-                    <div className="flex items-center gap-2 flex-1" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="text"
-                        value={newClassName}
-                        onChange={(e) => setNewClassName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') saveClassName(className);
-                          if (e.key === 'Escape') cancelEditingClassName();
-                        }}
-                        className="px-2 py-0.5 border border-[#F5C518] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5C518] text-sm"
-                        autoFocus
-                      />
-                      <button
-                        onClick={() => saveClassName(className)}
-                        className="p-1 text-green-600 hover:bg-green-50 rounded"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={cancelEditingClassName}
-                        className="p-1 text-red-500 hover:bg-red-50 rounded"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="text-sm text-[#2D2A26]" style={{ fontWeight: 600 }}>{className}</span>
-                      {className !== '반 미지정' && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            startEditingClassName(className);
-                          }}
-                          className="p-0.5 text-[#C4BFB6] hover:text-[#8A8478] rounded transition-colors"
-                          title="반 이름 수정"
-                        >
-                          <Edit2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  
-                  <span className="text-xs text-[#8A8478] flex-shrink-0">
-                    {classStudents.length}명
+              <section key={`${g.type}|${g.grade}`}>
+                <div className="mb-1.5 flex items-center gap-2 px-1">
+                  <SchoolBadge type={g.type} />
+                  <h2 className="text-[15px] font-extrabold">{gradeLabel(g.grade)}</h2>
+                  <span className="text-[13px] text-stone-500">
+                    {g.items.length}명 · 주 {duration(weekly)}
                   </span>
                 </div>
-
-                {/* Students Table */}
-                {isExpanded && (
-                  <div className="border-t border-[#F0EBE1]">
-                    <table className="w-full">
-                      <thead>
-                        <tr className="bg-[#FAFAF8]">
-                          <th className="text-left text-xs text-[#8A8478] px-5 py-2" style={{ fontWeight: 500 }}>이름</th>
-                          <th className="text-left text-xs text-[#8A8478] px-5 py-2" style={{ fontWeight: 500 }}>과목</th>
-                          <th className="text-left text-xs text-[#8A8478] px-5 py-2" style={{ fontWeight: 500 }}>연락처</th>
-                          <th className="text-right text-xs text-[#8A8478] px-5 py-2" style={{ fontWeight: 500 }}>수업료</th>
-                          <th className="text-right text-xs text-[#8A8478] px-5 py-2 w-20" style={{ fontWeight: 500 }}></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {classStudents.map((student, idx) => (
-                          <tr
-                            key={student.id}
-                            className={`group hover:bg-[#FFFDF7] transition-colors ${
-                              idx !== classStudents.length - 1 ? 'border-b border-[#F0EBE1]' : ''
-                            }`}
-                          >
-                            <td className="px-5 py-3">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm text-[#2D2A26]" style={{ fontWeight: 500 }}>
-                                  {student.name}
-                                </span>
-                                {student.isFreeSchedule && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-600" style={{ fontWeight: 500 }}>
-                                    자유
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-5 py-3">
-                              {student.subject ? (
-                                <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-600" style={{ fontWeight: 500 }}>
-                                  {student.subject}
-                                </span>
-                              ) : (
-                                <span className="text-sm text-[#C4BFB6]">-</span>
-                              )}
-                            </td>
-                            <td className="px-5 py-3">
-                              <span className="text-sm text-[#8A8478]">
-                                {student.phoneNumber || '-'}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3 text-right">
-                              <div className="text-sm text-[#2D2A26]">
-                                <span>{student.pricePerClass.toLocaleString()}원</span>
-                                {student.dayRates && Object.keys(student.dayRates).length > 0 && (
-                                  <div className="text-[10px] text-[#8A8478] mt-0.5">
-                                    요일별 금액 설정됨
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-5 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button
-                                  onClick={() => openModal(student)}
-                                  className="p-1 text-[#C4BFB6] hover:text-[#2D2A26] rounded transition-colors"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => handleDelete(student.id, student.name)}
-                                  className="p-1 text-[#C4BFB6] hover:text-red-500 rounded transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+                <Card className="divide-y divide-stone-100 overflow-hidden">
+                  {g.items.map((s) => (
+                    <StudentRow key={s.id} s={s} month={month} defaultRate={s.schoolType ? settings.defaultRates[s.schoolType] : 0} onClick={() => openStudent(s)} />
+                  ))}
+                </Card>
+              </section>
             );
           })}
         </div>
       )}
 
-      {/* Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
-            <h3 className="text-lg text-[#2D2A26] mb-5" style={{ fontWeight: 600 }}>
-              {editingStudent ? '학생 정보 수정' : '새 학생 추가'}
-            </h3>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs text-[#8A8478] mb-1.5" style={{ fontWeight: 500 }}>
-                  이름 *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={e => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#F0EBE1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5C518] bg-white text-sm"
-                  placeholder="김철수"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[#8A8478] mb-1.5" style={{ fontWeight: 500 }}>
-                  전화번호
-                </label>
-                <input
-                  type="tel"
-                  value={formData.phoneNumber}
-                  onChange={e => setFormData({ ...formData, phoneNumber: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#F0EBE1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5C518] bg-white text-sm"
-                  placeholder="010-1234-5678"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[#8A8478] mb-1.5" style={{ fontWeight: 500 }}>
-                  수업료 (원/회) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  value={formData.pricePerClass}
-                  onChange={e => setFormData({ ...formData, pricePerClass: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#F0EBE1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5C518] bg-white text-sm"
-                  placeholder="50000"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[#8A8478] mb-1.5" style={{ fontWeight: 500 }}>
-                  반
-                </label>
-                <input
-                  type="text"
-                  value={formData.className}
-                  onChange={e => setFormData({ ...formData, className: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#F0EBE1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5C518] bg-white text-sm"
-                  placeholder="예: 초1A, 중2B"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[#8A8478] mb-1.5" style={{ fontWeight: 500 }}>
-                  과목
-                </label>
-                <input
-                  type="text"
-                  value={formData.subject}
-                  onChange={e => setFormData({ ...formData, subject: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#F0EBE1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5C518] bg-white text-sm"
-                  placeholder="예: 수학, 영어"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="freeSchedule"
-                  checked={formData.isFreeSchedule}
-                  onChange={e => setFormData({ ...formData, isFreeSchedule: e.target.checked })}
-                  className="w-4 h-4 text-[#F5C518] border-[#D9D3C7] rounded focus:ring-[#F5C518]"
-                />
-                <label htmlFor="freeSchedule" className="text-sm text-[#5D5A56]">
-                  자유수업 (출석한 날만 계산)
-                </label>
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="flex-1 px-4 py-2.5 border border-[#F0EBE1] text-[#5D5A56] rounded-xl hover:bg-[#FAFAF8] transition-colors text-sm"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 px-4 py-2.5 bg-[#F5C518] text-[#2D2A26] rounded-xl hover:bg-[#E5B616] transition-colors text-sm"
-                  style={{ fontWeight: 500 }}
-                >
-                  {editingStudent ? '수정' : '추가'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <button
+        onClick={() => openStudent()}
+        className="fixed right-4 bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 inline-flex h-14 items-center gap-2 rounded-full bg-stone-900 px-5 text-[15px] font-extrabold text-white shadow-xl shadow-stone-900/20 md:hidden"
+      >
+        <Plus className="h-5 w-5" /> 학생
+      </button>
+
+      <StudentSheet open={open} onOpenChange={setOpen} student={editing ? students.find((s) => s.id === editing.id) : undefined} />
     </div>
+  );
+}
+
+function StudentRow({ s, month, defaultRate, onClick }: { s: Student; month: string; defaultRate: number; onClick: () => void }) {
+  const lessons = lessonsOn(s, todayKey());
+  const rate = rateFor(s, month);
+  const custom = rate !== defaultRate;
+  const days = DAY_KEYS.filter((k) => lessons[k]);
+  const ended = Boolean(s.endDate);
+  return (
+    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-stone-50 active:bg-stone-100">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate font-bold">{s.displayName}</span>
+          <span className="text-sm font-semibold text-stone-500">{s.subject}</span>
+          {s.schoolName && <span className="truncate text-xs text-stone-400">· {s.schoolName}</span>}
+          {s.className && s.className !== s.schoolName && s.className !== s.grade && (
+            <span className="truncate text-xs text-stone-400">· {s.className}</span>
+          )}
+        </div>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {days.length === 0 && <span className="text-xs text-stone-400">정규 수업 없음 (보충만)</span>}
+          {days.map((k) => (
+            <span key={k} className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[11px] font-bold text-stone-600 tabular-nums">
+              {DAY_LABEL[k]} {lessons[k]!.start ? `${lessons[k]!.start} ` : ''}
+              {durationShort(lessons[k]!.minutes)}
+            </span>
+          ))}
+          {ended && (
+            <span className="rounded-md bg-stone-800 px-1.5 py-0.5 text-[11px] font-bold text-white">{dotDate(s.endDate!)} 종료</span>
+          )}
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className={cx('text-sm font-extrabold tabular-nums', custom && 'text-violet-700')}>{won(rate)}</div>
+        <div className="text-[11px] text-stone-400">{custom ? '예외 단가' : `${s.schoolType ? SCHOOL_LABEL[s.schoolType] : ''} 기본`}</div>
+      </div>
+    </button>
   );
 }

@@ -1,0 +1,34 @@
+/* 앱 공통 스타일 */
+html,
+body {
+  font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo',
+    'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  background: #f7f6f2;
+  word-break: keep-all;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+/* 명세서 인쇄 */
+@page {
+  size: A4;
+  margin: 14mm 14mm 16mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  .receipt {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
