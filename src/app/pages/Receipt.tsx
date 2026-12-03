@@ -5,7 +5,7 @@ import { ArrowLeft, Copy, ImageDown, Loader2, Printer } from 'lucide-react';
 import { useStore } from '../data/store';
 import { dotDate, shiftMonth, shortDate, toDateKey, todayKey } from '../lib/dates';
 import { duration, num, signedWon, won } from '../lib/format';
-import { receiptNo, type StudentMonth } from '../lib/tuition';
+import { displayPriceLines, receiptNo, type StudentMonth } from '../lib/tuition';
 import { buildStatement, familyTagline, monthName, periodLabel, plannedNote, statementText, timeline } from '../lib/statement';
 import { cx } from '../components/kit';
 import { elementToPng, shareOrDownload } from '../lib/snapshot';
@@ -307,7 +307,17 @@ function MemberSection({ m }: { m: StudentMonth }) {
         <div className="border-t border-stone-200 pt-1">
           <Row label="청구 시간" value={duration(m.billableMinutes)} strong />
         </div>
-        <Row label={`${duration(m.billableMinutes)} × ${num(m.rate)}원`} value={won(m.tuition - m.roundingDiff)} />
+        {displayPriceLines(m).map((l, i) => (
+          <Row
+            key={l.makeup ? l.makeup.id : `regular-${i}`}
+            label={
+              l.makeup
+                ? `보충 ${shortDate(l.makeup.date)} ${duration(l.minutes)} × ${num(l.rate)}원`
+                : `${duration(l.minutes)} × ${num(l.rate)}원`
+            }
+            value={won(l.shown)}
+          />
+        ))}
         {m.roundingDiff !== 0 && <Row label="단수 정리" value={signedWon(m.roundingDiff)} />}
         {m.adjustments.map((a) => (
           <Row key={a.id} label={a.label} value={signedWon(a.amount)} />

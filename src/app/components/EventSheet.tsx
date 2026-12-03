@@ -4,12 +4,12 @@ import { toast } from 'sonner';
 import type { LessonEvent, LessonEventType, Student } from '../types';
 import { useStore } from '../data/store';
 import { monthKeyOf, shiftDate, shiftMonth, shortDate, todayKey, monthLabel } from '../lib/dates';
-import { duration, uid } from '../lib/format';
+import { duration, num, uid, won } from '../lib/format';
 import { compareStudents, deductionOn, scheduledDatesInMonth, typicalMinutes } from '../lib/day';
-import { scheduledMinutesOn } from '../lib/tuition';
+import { rateFor, scheduledMinutesOn } from '../lib/tuition';
 import { needsMigration } from '../lib/migration';
 import { studentTagline } from '../lib/school';
-import { Button, Chip, cx, DurationPicker, Field, inputClass, SchoolBadge, Segmented, Sheet } from './kit';
+import { AmountInput, Button, Chip, cx, DurationPicker, Field, inputClass, SchoolBadge, Segmented, Sheet } from './kit';
 
 export const EVENT_LABEL: Record<LessonEventType, string> = {
   absent: '결석',
@@ -43,6 +43,9 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
   const [minutes, setMinutes] = useState(60);
   const [memo, setMemo] = useState('');
   const [query, setQuery] = useState('');
+  // 보충만: 평소와 다른 시간당 단가
+  const [ownRate, setOwnRate] = useState(false);
+  const [makeupRate, setMakeupRate] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -54,6 +57,8 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
       setFull(Boolean(edit.event.full));
       setMinutes(edit.event.minutes || 60);
       setMemo(edit.event.memo || '');
+      setOwnRate(typeof edit.event.rate === 'number');
+      setMakeupRate(edit.event.rate ?? null);
     } else {
       const d = date || todayKey();
       const s = students.find((x) => x.id === studentId);
@@ -64,6 +69,8 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
       setFull(true);
       setMinutes(type === 'makeup' || !type ? typicalMinutes(s) : scheduledMinutesOn(s || ({} as Student), d) || 60);
       setMemo('');
+      setOwnRate(false);
+      setMakeupRate(null);
     }
     setQuery('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,6 +79,8 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
   const student = students.find((s) => s.id === sid);
   const isDeduction = kind !== 'makeup';
   const scheduledOnDay = student ? scheduledMinutesOn(student, day) : 0;
+  const normalRate = student ? rateFor(student, monthKeyOf(day)) : 0;
+  const useOwnRate = kind === 'makeup' && ownRate && (makeupRate || 0) > 0 && makeupRate !== normalRate;
 
   const candidates = useMemo(() => {
     const q = query.trim();
@@ -105,6 +114,7 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
   const save = async () => {
     if (!student) return toast.error('학생을 선택해주세요');
     if (isDeduction && scheduledOnDay <= 0) return toast.error(`${shortDate(day)}에는 정규 수업이 없습니다`);
+    if (kind === 'makeup' && ownRate && !(makeupRate && makeupRate > 0)) return toast.error('보충 단가를 입력해주세요');
     const event: LessonEvent = {
       id: edit?.event.id || uid(),
       date: day,
@@ -114,6 +124,7 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
       memo: memo.trim() || undefined,
       createdAt: edit?.event.createdAt || new Date().toISOString(),
     };
+    if (useOwnRate) event.rate = makeupRate!;
     onOpenChange(false);
     const ok = edit ? await updateEvent(student.id, event) : await addEvent(student.id, event);
     if (ok) {
@@ -299,9 +310,35 @@ export function EventSheet({ open, onOpenChange, studentId, date, type, edit }: 
                 )}
               </Field>
             ) : (
-              <Field label="보충 시간">
-                <DurationPicker value={minutes} onChange={setMinutes} />
-              </Field>
+              <>
+                <Field label="보충 시간">
+                  <DurationPicker value={minutes} onChange={setMinutes} />
+                </Field>
+                <Field label="보충 단가" hint="이 보충만 다르게 받을 때">
+                  <Segmented
+                    full
+                    value={ownRate ? 'own' : 'normal'}
+                    onChange={(v) => {
+                      setOwnRate(v === 'own');
+                      if (v === 'own' && !makeupRate) setMakeupRate(normalRate || null);
+                    }}
+                    options={[
+                      { value: 'normal', label: `평소 단가 (시간당 ${num(normalRate)}원)` },
+                      { value: 'own', label: '다른 단가' },
+                    ]}
+                  />
+                  {ownRate && (
+                    <div className="mt-3 space-y-1.5">
+                      <AmountInput value={makeupRate} onChange={setMakeupRate} placeholder="보충 시간당 금액" />
+                      <div className="text-xs text-stone-500">
+                        {duration(minutes)} × {num(makeupRate || 0)}원 ={' '}
+                        <b className="text-stone-800">{won(((makeupRate || 0) * minutes) / 60)}</b>
+                        {makeupRate === normalRate && ' (평소 단가와 같아요)'}
+                      </div>
+                    </div>
+                  )}
+                </Field>
+              </>
             )}
 
             {/* 메모 */}

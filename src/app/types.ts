@@ -50,6 +50,8 @@ export interface LessonEvent {
   /** 결석·휴강: true면 그날 수업 전체를 차감 (시간표가 바뀌어도 자동으로 맞춰짐) */
   full?: boolean;
   minutes: number;
+  /** 보충만: 이 보충에만 적용할 시간당 단가. 없으면 학생의 평소 단가 */
+  rate?: number;
   memo?: string;
   createdAt: string; // ISO
 }

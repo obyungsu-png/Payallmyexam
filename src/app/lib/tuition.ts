@@ -48,6 +48,8 @@ export interface StudentMonth {
   cancelMinutes: number;
   makeupMinutes: number;
   billableMinutes: number;
+  /** 수업료 계산 줄: 평소 단가 시간 1줄 + 다른 단가 보충마다 1줄 */
+  priceLines: PriceLine[];
   exactTuition: number; // 원 단위 반올림 전
   tuition: number; // 반올림·절사 후 수업료
   roundingDiff: number; // 절사로 빠진 금액 (0 이하)
@@ -63,6 +65,34 @@ export interface StudentMonth {
   /** 학부모가 내야 할 금액 (발송했다면 발송 금액) */
   due: number;
   paid: boolean;
+}
+
+/** "1시간 30분 × 100 = 150" 한 줄 */
+export interface PriceLine {
+  minutes: number;
+  rate: number;
+  amount: number; // 반올림 전
+  /** 다른 단가로 계산한 보충이면 그 기록 */
+  makeup?: LessonEvent;
+}
+
+/**
+ * 화면·명세서에 쓸 계산 줄 (원 단위로 반올림).
+ * 줄마다 반올림한 합이 전체 반올림 금액과 1원이라도 어긋나지 않게 첫 줄에서 맞춥니다.
+ * 평소 단가 시간이 0이고 다른 단가 보충만 있으면 첫 줄은 빼고 보여줍니다.
+ */
+export function displayPriceLines(m: StudentMonth): (PriceLine & { shown: number })[] {
+  const lines = m.priceLines.map((l) => ({ ...l, shown: Math.round(l.amount) }));
+  const target = Math.round(m.exactTuition);
+  const diff = target - lines.reduce((s, l) => s + l.shown, 0);
+  const visible = lines.filter((l, i) => i > 0 || l.minutes > 0 || lines.length === 1);
+  if (visible.length > 0) visible[0].shown += diff;
+  return visible;
+}
+
+/** 이 보충에 평소와 다른 단가가 정해져 있는지 */
+export function hasOwnRate(e: LessonEvent, rate: number): boolean {
+  return e.type === 'makeup' && typeof e.rate === 'number' && e.rate > 0 && e.rate !== rate;
 }
 
 const EMPTY_RECORD: MonthRecord = {};
@@ -245,7 +275,16 @@ export function computeStudentMonth(
 
   const makeupMinutes = makeups.reduce((s, e) => s + e.minutes, 0);
   const billableMinutes = Math.max(0, scheduledMinutes - absentMinutes - cancelMinutes + makeupMinutes);
-  const exactTuition = (rate * billableMinutes) / 60;
+
+  // 보충에 따로 단가를 정했으면 그 보충만 그 단가로 계산
+  const ownRate = makeups.filter((e) => hasOwnRate(e, rate));
+  const ownMinutes = ownRate.reduce((s, e) => s + e.minutes, 0);
+  const regularMinutes = Math.max(0, billableMinutes - ownMinutes);
+  const priceLines: PriceLine[] = [
+    { minutes: regularMinutes, rate, amount: (rate * regularMinutes) / 60 },
+    ...ownRate.map((e) => ({ minutes: e.minutes, rate: e.rate!, amount: (e.rate! * e.minutes) / 60, makeup: e })),
+  ];
+  const exactTuition = priceLines.reduce((s, l) => s + l.amount, 0);
   const rounded = Math.round(exactTuition);
   const tuition = applyRounding(exactTuition, opts.rounding);
 
@@ -287,6 +326,7 @@ export function computeStudentMonth(
     cancelMinutes,
     makeupMinutes,
     billableMinutes,
+    priceLines,
     exactTuition,
     tuition: ready ? tuition : 0,
     roundingDiff: ready ? tuition - rounded : 0,

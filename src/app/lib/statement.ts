@@ -1,6 +1,15 @@
 import type { LessonEvent, Student } from '../types';
 import type { AppSettings } from './settings';
-import { familyKey, groupFamilies, issuedView, type CalcOptions, type FamilyMonth, type StudentMonth } from './tuition';
+import {
+  displayPriceLines,
+  familyKey,
+  groupFamilies,
+  hasOwnRate,
+  issuedView,
+  type CalcOptions,
+  type FamilyMonth,
+  type StudentMonth,
+} from './tuition';
 import { dayKeyOf, DAY_LABEL, lastDateOfMonth, monthKeyOf, parseMonthKey, sendDateOf, shiftMonth, shortDate, toDateKey, todayKey } from './dates';
 import { duration, num, signedWon, won } from './format';
 import { SCHOOL_LABEL } from './school';
@@ -70,7 +79,9 @@ export function timeline(m: StudentMonth): TimelineRow[] {
     }
   }
   for (const e of m.makeups) {
-    rows.push({ date: e.date, kind: 'makeup', minutes: e.minutes, memo: e.memo, planned: e.date > asOf });
+    const own = hasOwnRate(e, m.rate) ? `시간당 ${num(e.rate!)}원` : '';
+    const memo = [e.memo, own].filter(Boolean).join(' · ') || undefined;
+    rows.push({ date: e.date, kind: 'makeup', minutes: e.minutes, memo, planned: e.date > asOf });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'makeup' ? 1 : -1));
 }
@@ -112,9 +123,14 @@ export function statementText(st: Statement, monthKey: string, settings: AppSett
       L.push(`· ${label} ${shortDate(s.date)} −${duration(s.deductedMinutes)}${memo ? ` (${memo})` : ''}`);
     }
     for (const e of m.makeups) {
-      L.push(`· 보충 ${shortDate(e.date)} +${duration(e.minutes)}${e.memo ? ` (${e.memo})` : ''}`);
+      const own = hasOwnRate(e, m.rate) ? `, 시간당 ${num(e.rate!)}원` : '';
+      const note = [e.memo, own.slice(2)].filter(Boolean).join(', ');
+      L.push(`· 보충 ${shortDate(e.date)} +${duration(e.minutes)}${note ? ` (${note})` : ''}`);
     }
-    L.push(`→ ${duration(m.billableMinutes)} × ${num(m.rate)}원 = ${num(m.tuition - m.roundingDiff)}원`);
+    for (const l of displayPriceLines(m)) {
+      const head = l.makeup ? `보충 ${shortDate(l.makeup.date)} ` : '';
+      L.push(`→ ${head}${duration(l.minutes)} × ${num(l.rate)}원 = ${num(l.shown)}원`);
+    }
     if (m.roundingDiff !== 0) L.push(`· 단수 정리 ${signedWon(m.roundingDiff)}`);
     for (const a of m.adjustments) L.push(`· ${a.label} ${signedWon(a.amount)}`);
     if (m.carryIn !== 0 && m.carryFrom) {

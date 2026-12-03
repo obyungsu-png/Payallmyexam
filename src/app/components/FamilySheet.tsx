@@ -6,7 +6,7 @@ import type { Adjustment, LessonEvent } from '../types';
 import { useStore } from '../data/store';
 import { dotDate, monthKeyOf, shiftMonth, shortDate, toDateKey, todayKey } from '../lib/dates';
 import { duration, durationShort, num, signedWon, uid, won } from '../lib/format';
-import { computeStudentMonth, snapshotOf, type FamilyMonth, type StudentMonth } from '../lib/tuition';
+import { computeStudentMonth, displayPriceLines, hasOwnRate, snapshotOf, type FamilyMonth, type StudentMonth } from '../lib/tuition';
 import { buildStatement, familyTagline, monthName, statementText, asOfDate } from '../lib/statement';
 import { AmountInput, Button, cx, Field, inputClass, Segmented, Sheet } from './kit';
 import { EventSheet, type EventSheetProps } from './EventSheet';
@@ -382,6 +382,9 @@ function MemberBlock({
             <span className="font-extrabold text-sky-700">보충</span>
             <span className="font-semibold tabular-nums">{shortDate(e.date)}</span>
             {e.memo && <span className="truncate text-stone-500">{e.memo}</span>}
+            {hasOwnRate(e, m.rate) && (
+              <span className="shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-bold text-sky-700">시간당 {num(e.rate!)}원</span>
+            )}
             <span className="ml-auto font-extrabold text-sky-700 tabular-nums">+{duration(e.minutes)}</span>
           </button>
         ))}
@@ -414,7 +417,22 @@ function MemberBlock({
         {m.makeupMinutes > 0 && <Line label={`보충 ${m.makeups.length}회`} value={`+${duration(m.makeupMinutes)}`} tone="blue" />}
         <div className="my-2 border-t border-stone-200" />
         <Line label="청구 시간" value={duration(m.billableMinutes)} bold />
-        <Line label={`× 시간당 ${num(m.rate)}원`} value={won(m.tuition - m.roundingDiff)} />
+        {displayPriceLines(m).map((l, i) =>
+          l.makeup ? (
+            <Line
+              key={l.makeup.id}
+              label={`보충 ${shortDate(l.makeup.date)} ${duration(l.minutes)} × 보충 단가 ${num(l.rate)}원`}
+              value={won(l.shown)}
+              tone="blue"
+            />
+          ) : (
+            <Line
+              key={`regular-${i}`}
+              label={m.priceLines.length > 1 ? `${duration(l.minutes)} × 시간당 ${num(l.rate)}원` : `× 시간당 ${num(l.rate)}원`}
+              value={won(l.shown)}
+            />
+          ),
+        )}
         {m.roundingDiff !== 0 && <Line label="단수 정리" value={signedWon(m.roundingDiff)} />}
         {m.adjustments.map((a) => (
           <div key={a.id} className="flex items-center justify-between py-0.5">
