@@ -12,6 +12,7 @@ import { needsMigration } from '../lib/migration';
 import { monthName } from '../lib/statement';
 import { Button, Card, Chip, cx, Empty, MonthNav, PageHeader, Segmented } from '../components/kit';
 import { FamilySheet } from '../components/FamilySheet';
+import { StaleRateBanner } from '../components/StaleRateBanner';
 
 type Scope = 'all' | SchoolType;
 type StatusFilter = 'all' | 'unissued' | 'unpaid' | 'paid';
@@ -156,6 +157,8 @@ export function Billing() {
           <b>전환하기</b>
         </Link>
       )}
+
+      <StaleRateBanner />
 
       {(!settings.academyName || !settings.bankAccount) && (
         <Link to="/settings" className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">

@@ -6,7 +6,16 @@ import { useStore } from '../data/store';
 import { DAY_KEYS, DAY_LABEL, monthLabel, shiftMonth, todayKey, toMonthKey, dotDate } from '../lib/dates';
 import { duration, won } from '../lib/format';
 import { gradesFor, SCHOOL_LABEL } from '../lib/school';
-import { computeStudentMonth, lessonsOn, rateFor, weeklyMinutes } from '../lib/tuition';
+import {
+  computeStudentMonth,
+  FIRST_MONTH,
+  firstOpenMonth,
+  lessonsOn,
+  rateDiffersBetween,
+  rateFor,
+  rateHistoryFrom,
+  weeklyMinutes,
+} from '../lib/tuition';
 import { putLegacySchedule } from '../utils/storage';
 import { AmountInput, Button, Chip, cx, Field, inputClass, Segmented, Sheet } from './kit';
 
@@ -71,7 +80,7 @@ export function StudentSheet({
         lessons: lessonsOn(student, todayKey()),
         customRate: Boolean(student.customRate) || rate !== settings.defaultRates[type],
         rate,
-        rateFrom: thisMonth,
+        rateFrom: firstOpenMonth(student),
         scheduleFrom: todayKey(),
         startDate: student.startDate || '',
         memo: student.memo || '',
@@ -114,7 +123,19 @@ export function StudentSheet({
   const originalLessons = student ? lessonsOn(student, todayKey()) : {};
   const lessonsChanged = Boolean(student) && !sameLessons(originalLessons, d.lessons);
   const originalRate = student ? rateFor(student, thisMonth) : 0;
-  const rateChanged = Boolean(student) && rate !== originalRate;
+  const openMonth = student ? firstOpenMonth(student) : thisMonth;
+  // 이번 달 단가가 같아도, 발송 안 한 이전 달에 예전 단가가 남아 있으면 함께 맞춤
+  const staleBefore = Boolean(student) && rate === originalRate && rateDiffersBetween(student!, openMonth, thisMonth, rate);
+  const rateChanged = Boolean(student) && (rate !== originalRate || staleBefore);
+  const rateFromOptions = Array.from(new Set([openMonth, thisMonth, shiftMonth(thisMonth, 1)]))
+    .filter((m) => m >= openMonth)
+    .sort();
+  const rateFromLabel = (m: string) =>
+    m === openMonth
+      ? m === FIRST_MONTH
+        ? '발송 안 한 달 모두'
+        : `${monthLabel(m)}부터 (발송 안 한 달 모두)`
+      : `${monthLabel(m)}부터`;
   const weekly = weeklyMinutes(d.lessons);
   const dayCount = DAY_KEYS.filter((k) => d.lessons[k]).length;
 
@@ -169,12 +190,9 @@ export function StudentSheet({
       pricePerClass: 0,
     };
     if (student) {
-      // 단가 변경: 선택한 달부터 적용 (그 이전 달 정산은 그대로)
+      // 단가 변경: 선택한 달부터 적용 (기본값: 발송·입금 안 한 달 모두. 발송한 달은 그대로)
       if (rateChanged) {
-        const history = student.rateHistory?.length
-          ? [...student.rateHistory]
-          : [{ from: '0000-01', rate: originalRate }];
-        patch.rateHistory = [...history.filter((h) => h.from < d.rateFrom), { from: d.rateFrom, rate }];
+        patch.rateHistory = rateHistoryFrom(student, d.rateFrom, rate);
         patch.hourlyRate = rateFor({ ...student, rateHistory: patch.rateHistory }, thisMonth);
       }
       // 시간표 변경: 선택한 날짜부터 적용 (그 이전 수업은 그대로)
@@ -456,21 +474,20 @@ export function StudentSheet({
           {rateChanged && (
             <div className="flex items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
               <span className="flex-1 font-semibold">
-                {won(originalRate)} → {won(rate)} 적용 시작
+                {staleBefore
+                  ? `이전 달에 예전 단가가 남아 있어요 · ${won(rate)}으로 맞추기`
+                  : `${won(originalRate)} → ${won(rate)} 적용`}
               </span>
               <select
                 value={d.rateFrom}
                 onChange={(e) => set({ rateFrom: e.target.value })}
                 className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm font-semibold"
               >
-                {[-1, 0, 1].map((n) => {
-                  const m = shiftMonth(thisMonth, n);
-                  return (
-                    <option key={m} value={m}>
-                      {monthLabel(m)}부터
-                    </option>
-                  );
-                })}
+                {rateFromOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {rateFromLabel(m)}
+                  </option>
+                ))}
               </select>
             </div>
           )}

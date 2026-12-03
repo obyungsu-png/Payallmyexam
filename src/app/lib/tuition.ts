@@ -3,6 +3,7 @@ import type {
   IssuedSnapshot,
   LessonEvent,
   MonthRecord,
+  RateVersion,
   SchoolType,
   Student,
   WeeklyLessons,
@@ -99,6 +100,55 @@ export function rateFor(student: Student, monthKey: string): number {
     return rate;
   }
   return student.hourlyRate || 0;
+}
+
+// ============================================================
+// 단가 변경 범위
+// 단가를 바꾸면 "아직 발송·입금하지 않은 달" 전부에 적용합니다.
+// 이미 발송하거나 입금받은 달은 그 금액을 그대로 둡니다.
+// ============================================================
+
+/** 맨 처음 달 (이력의 기준점) */
+export const FIRST_MONTH = '0000-01';
+
+/** 발송 또는 입금한 마지막 달의 다음 달. 그런 달이 없으면 FIRST_MONTH (모든 달) */
+export function firstOpenMonth(student: Student): string {
+  const locked = Object.entries(student.months || {})
+    .filter(([, r]) => r.issued || r.paidAt)
+    .map(([k]) => k)
+    .sort();
+  return locked.length ? shiftMonth(locked[locked.length - 1], 1) : FIRST_MONTH;
+}
+
+/**
+ * from 달부터 rate를 적용한 새 단가 이력.
+ * from 이전 달은 원래 단가 유지, from 이후에 잡혀 있던 단가 변경은 지웁니다.
+ * keepAfter를 주면 그 달 이후에 예약된 단가 변경은 남깁니다.
+ */
+export function rateHistoryFrom(
+  student: Student,
+  from: string,
+  rate: number,
+  keepAfter?: string,
+): RateVersion[] {
+  const history: RateVersion[] = student.rateHistory?.length
+    ? [...student.rateHistory]
+    : [{ from: FIRST_MONTH, rate: student.hourlyRate || rate }];
+  const before = history.filter((h) => h.from < from);
+  const after = keepAfter ? history.filter((h) => h.from > keepAfter && h.from > from) : [];
+  return [...before, { from, rate }, ...after].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** from 달부터 untilMonth까지 단가가 rate와 다른 달이 있는지 */
+export function rateDiffersBetween(student: Student, from: string, untilMonth: string, rate: number): boolean {
+  if (from > untilMonth) return false;
+  if (rateFor(student, from) !== rate) return true;
+  return (student.rateHistory || []).some((h) => h.from > from && h.from <= untilMonth && h.rate !== rate);
+}
+
+/** 발송 안 한 이전 달에 지금과 다른(예전) 단가가 남아 있는지 */
+export function hasStaleOpenRate(student: Student, thisMonth: string): boolean {
+  return rateDiffersBetween(student, firstOpenMonth(student), thisMonth, rateFor(student, thisMonth));
 }
 
 export function isConfigured(student: Student): boolean {

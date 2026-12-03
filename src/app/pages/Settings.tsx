@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { ArrowRight, Minus, Plus } from 'lucide-react';
-import type { SchoolType } from '../types';
+import type { SchoolType, Student } from '../types';
 import { useStore } from '../data/store';
 import { monthLabel, sendDateOf, shiftMonth, shortDate, toMonthKey } from '../lib/dates';
 import { won } from '../lib/format';
 import { SCHOOL_LABEL } from '../lib/school';
-import { rateFor } from '../lib/tuition';
+import { firstOpenMonth, rateDiffersBetween, rateFor, rateHistoryFrom } from '../lib/tuition';
+import { StaleRateBanner } from '../components/StaleRateBanner';
 import { needsMigration } from '../lib/migration';
 import type { AppSettings } from '../lib/settings';
 import type { Rounding } from '../lib/tuition';
@@ -17,7 +18,9 @@ export function Settings() {
   const { settings, updateSettings, students, mutateMany } = useStore();
   const [draft, setDraft] = useState<AppSettings>(settings);
   const thisMonth = toMonthKey(new Date());
-  const [applyFrom, setApplyFrom] = useState(thisMonth);
+  // 'open' = 학생마다 발송·입금 안 한 달 모두
+  const [applyFrom, setApplyFrom] = useState<string>('open');
+  const fromFor = (s: Student) => (applyFrom === 'open' ? firstOpenMonth(s) : applyFrom);
 
   useEffect(() => setDraft(settings), [settings]);
 
@@ -32,21 +35,24 @@ export function Settings() {
   // 기본 단가가 바뀐 학교의 (예외가 아닌) 학생들에게 새 단가 적용
   const rateTargets = (type: SchoolType) =>
     students.filter(
-      (s) => !needsMigration(s) && s.schoolType === type && !s.customRate && rateFor(s, applyFrom) !== draft.defaultRates[type],
+      (s) =>
+        !needsMigration(s) &&
+        s.schoolType === type &&
+        !s.customRate &&
+        rateDiffersBetween(s, fromFor(s), shiftMonth(thisMonth, 1), draft.defaultRates[type]),
     );
 
   const applyRates = async (type: SchoolType) => {
     const targets = rateTargets(type);
     if (targets.length === 0) return;
     const rate = draft.defaultRates[type];
-    if (!window.confirm(`${SCHOOL_LABEL[type]} 학생 ${targets.length}명의 시간당 단가를 ${monthLabel(applyFrom)}부터 ${won(rate)}으로 바꿀까요?\n(예외 단가 학생은 제외, 이전 달 정산은 그대로)`)) return;
+    const when = applyFrom === 'open' ? '발송·입금 안 한 달 모두' : `${monthLabel(applyFrom)}부터`;
+    if (!window.confirm(`${SCHOOL_LABEL[type]} 학생 ${targets.length}명의 시간당 단가를 ${when} ${won(rate)}으로 바꿀까요?\n(예외 단가 학생은 제외, 이미 발송·입금한 달은 그대로)`)) return;
     await updateSettings(draft);
     const ok = await mutateMany(
       targets.map((s) => s.id),
       (s) => {
-        const prev = rateFor(s, shiftMonth(applyFrom, -1)) || s.hourlyRate || rate;
-        const history = s.rateHistory?.length ? s.rateHistory : [{ from: '0000-01', rate: prev }];
-        const next = [...history.filter((h) => h.from < applyFrom), { from: applyFrom, rate }];
+        const next = rateHistoryFrom(s, fromFor(s), rate);
         return { rateHistory: next, hourlyRate: rateFor({ ...s, rateHistory: next }, thisMonth) };
       },
     );
@@ -118,6 +124,7 @@ export function Settings() {
                     기존 학생 {rateTargets(t).length}명은 다른 단가입니다
                   </span>
                   <select value={applyFrom} onChange={(e) => setApplyFrom(e.target.value)} className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm">
+                    <option value="open">발송 안 한 달 모두</option>
                     {[0, 1].map((n) => (
                       <option key={n} value={shiftMonth(thisMonth, n)}>
                         {monthLabel(shiftMonth(thisMonth, n))}부터
@@ -133,6 +140,7 @@ export function Settings() {
           ))}
         </div>
         <p className="text-xs text-stone-500">새 학생을 등록할 때 자동으로 들어가는 단가입니다. 예외 학생은 학생 정보에서 "예외 단가"로 따로 정합니다.</p>
+        <StaleRateBanner />
 
         <Field label="수업료 발송일">
           <div className="flex items-center gap-3">
