@@ -6,7 +6,7 @@ import { useStore } from '../data/store';
 import { dotDate, shiftMonth, shortDate, toDateKey, todayKey } from '../lib/dates';
 import { duration, num, signedWon, won } from '../lib/format';
 import { displayPriceLines, receiptNo, type StudentMonth } from '../lib/tuition';
-import { buildStatement, familyTagline, monthName, periodLabel, plannedNote, statementText, timeline } from '../lib/statement';
+import { buildStatement, changeRows, familyTagline, monthName, periodLabel, plannedNote, statementText, weekdayGroups } from '../lib/statement';
 import { cx } from '../components/kit';
 import { elementToPng, shareOrDownload } from '../lib/snapshot';
 
@@ -244,7 +244,9 @@ const KIND_LABEL = { lesson: '정규', absent: '결석', cancel: '휴강', parti
 const LATE_LABEL = { absent: '결석', cancel: '휴강', makeup: '보충' } as const;
 
 function MemberSection({ m }: { m: StudentMonth }) {
-  const rows = timeline(m);
+  const groups = weekdayGroups(m);
+  const changes = changeRows(m);
+  const hasPlanned = groups.some((g) => g.dates.some((d) => d.planned));
   return (
     <section className="mt-6 break-inside-avoid-page">
       <div className="flex items-baseline justify-between">
@@ -252,51 +254,77 @@ function MemberSection({ m }: { m: StudentMonth }) {
         <div className="text-xs font-semibold text-stone-500 tabular-nums">시간당 {num(m.rate)}원</div>
       </div>
 
+      {/* 정규 수업: 요일별 한 줄 */}
       <table className="mt-2 w-full text-sm">
         <thead>
           <tr className="border-y border-stone-200 text-[11px] font-bold text-stone-400">
-            <th className="py-2 text-left font-bold">날짜</th>
-            <th className="py-2 text-left font-bold">구분</th>
-            <th className="py-2 text-left font-bold">비고</th>
-            <th className="py-2 text-right font-bold">수업 시간</th>
+            <th className="py-1.5 text-left font-bold">요일</th>
+            <th className="py-1.5 text-left font-bold">수업 날짜 ({monthName(m.monthKey)})</th>
+            <th className="py-1.5 text-right font-bold">수업 시간</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={`${r.date}-${r.kind}-${i}`} className="border-b border-stone-100">
-              <td className="py-2 font-semibold whitespace-nowrap tabular-nums text-stone-800">{shortDate(r.date)}</td>
-              <td className="py-2 whitespace-nowrap">
-                <span
-                  className={cx(
-                    'rounded px-1.5 py-0.5 text-[11px] font-bold',
-                    r.kind === 'lesson' && 'bg-stone-100 text-stone-600',
-                    r.kind === 'makeup' && 'bg-sky-50 text-sky-700',
-                    (r.kind === 'absent' || r.kind === 'partial') && 'bg-rose-50 text-rose-600',
-                    r.kind === 'cancel' && 'bg-amber-50 text-amber-700',
-                  )}
-                >
-                  {KIND_LABEL[r.kind]}
+          {groups.map((g) => (
+            <tr key={g.key} className="border-b border-stone-100 align-top">
+              <td className="w-10 py-1.5 font-bold whitespace-nowrap text-stone-800">{g.weekday}</td>
+              <td className="py-1.5 pr-3 tabular-nums">
+                {g.dates.map((d, i) => (
+                  <span key={d.date}>
+                    {i > 0 && <span className="text-stone-300">, </span>}
+                    <span
+                      className={cx(
+                        'font-semibold',
+                        d.status === 'lesson' && (d.planned ? 'text-stone-400' : 'text-stone-800'),
+                        (d.status === 'absent' || d.status === 'cancel') && 'text-rose-500 line-through',
+                        d.status === 'partial' && 'text-rose-500',
+                      )}
+                    >
+                      {d.day}
+                    </span>
+                  </span>
+                ))}
+              </td>
+              <td className="py-1.5 text-right whitespace-nowrap tabular-nums">
+                <span className="text-xs text-stone-500">
+                  {duration(g.perLesson)} × {g.count}회 ={' '}
                 </span>
-              </td>
-              <td className="py-2 text-xs text-stone-500">
-                {[r.planned ? '예정' : '', r.kind !== 'lesson' && r.kind !== 'makeup' && r.scheduled ? `수업 ${duration(r.scheduled)} 중 ${duration(r.scheduled - r.minutes)} 차감` : '', r.memo]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </td>
-              <td className={cx('py-2 text-right font-bold whitespace-nowrap tabular-nums', r.minutes === 0 ? 'text-stone-300' : r.kind === 'makeup' ? 'text-sky-700' : 'text-stone-800')}>
-                {r.kind === 'makeup' ? `+${duration(r.minutes)}` : r.minutes === 0 ? '0' : duration(r.minutes)}
+                <b className="text-stone-800">{duration(g.minutes)}</b>
               </td>
             </tr>
           ))}
-          {rows.length === 0 && (
+          {groups.length === 0 && (
             <tr>
-              <td colSpan={4} className="py-4 text-center text-xs text-stone-400">
-                이 달 수업 내역이 없습니다
+              <td colSpan={3} className="py-3 text-center text-xs text-stone-400">
+                이 달 정규 수업이 없습니다
               </td>
             </tr>
           )}
         </tbody>
       </table>
+      {hasPlanned && <div className="mt-1 text-[11px] text-stone-400">회색 날짜는 예정 수업 · 빨간 줄은 결석·휴강</div>}
+
+      {/* 변동: 결석·휴강·보충만 */}
+      {changes.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-[13px]">
+          {changes.map((r, i) => (
+            <li key={`${r.date}-${r.kind}-${i}`} className="flex items-baseline gap-2">
+              <span className="font-semibold whitespace-nowrap tabular-nums text-stone-700">{shortDate(r.date)}</span>
+              <span
+                className={cx(
+                  'rounded px-1.5 text-[11px] font-bold',
+                  r.kind === 'makeup' ? 'bg-sky-50 text-sky-700' : r.kind === 'cancel' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-600',
+                )}
+              >
+                {KIND_LABEL[r.kind]}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-xs text-stone-500">{[r.planned ? '예정' : '', r.memo].filter(Boolean).join(' · ')}</span>
+              <span className={cx('font-bold whitespace-nowrap tabular-nums', r.kind === 'makeup' ? 'text-sky-700' : 'text-rose-600')}>
+                {r.kind === 'makeup' ? `+${duration(r.minutes)}` : `−${duration((r.scheduled || 0) - r.minutes)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* 계산 */}
       <div className="mt-3 ml-auto max-w-[360px] space-y-1 text-sm">

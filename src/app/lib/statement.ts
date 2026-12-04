@@ -168,6 +168,50 @@ export function statementText(st: Statement, monthKey: string, settings: AppSett
   return L.join('\n');
 }
 
+// ============================================================
+// 명세서 요약: 정규 수업은 요일별로 한 줄, 결석·휴강·보충만 따로 한 줄씩
+// (날짜마다 한 줄씩 쓰면 인쇄가 2장이 넘어가서)
+// ============================================================
+
+export interface WeekdayDate {
+  date: string;
+  day: number; // 일(1~31)
+  planned: boolean;
+  status: TimelineRow['kind'];
+}
+
+export interface WeekdayGroup {
+  key: string;
+  weekday: string; // '화'
+  perLesson: number; // 회당 수업 시간 (분)
+  dates: WeekdayDate[];
+  count: number; // 이 요일 정규 수업 횟수
+  minutes: number; // 실제 반영 시간 (차감 후)
+}
+
+export function weekdayGroups(m: StudentMonth): WeekdayGroup[] {
+  const order = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const map = new Map<string, WeekdayGroup & { order: number }>();
+  for (const r of timeline(m)) {
+    if (r.kind === 'makeup' || !r.scheduled) continue;
+    const dk = dayKeyOf(r.date);
+    const key = `${dk}-${r.scheduled}`;
+    const g =
+      map.get(key) ||
+      { key, weekday: DAY_LABEL[dk], perLesson: r.scheduled, dates: [], count: 0, minutes: 0, order: order.indexOf(dk) * 10000 + r.scheduled };
+    g.dates.push({ date: r.date, day: Number(r.date.slice(8, 10)), planned: r.planned, status: r.kind });
+    g.count += 1;
+    g.minutes += r.minutes;
+    map.set(key, g);
+  }
+  return [...map.values()].sort((a, b) => a.order - b.order);
+}
+
+/** 정규 수업과 다르게 처리된 날 (결석·휴강·일부 결석·보충) */
+export function changeRows(m: StudentMonth): TimelineRow[] {
+  return timeline(m).filter((r) => r.kind !== 'lesson');
+}
+
 /** 말일 전 발송: 기준일 이후 수업은 예정 기준이라는 안내 */
 export function plannedNote(f: FamilyMonth, monthKey: string): string | null {
   const rows = f.members.flatMap((m) => timeline(m)).filter((r) => r.planned);

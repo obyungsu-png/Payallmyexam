@@ -20,7 +20,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  academyName: '',
+  academyName: '세계로 Academy',
   teacherName: '',
   academyPhone: '',
   bankName: '',
@@ -44,6 +44,8 @@ export function loadSettings(): AppSettings {
       ...DEFAULT_SETTINGS,
       ...parsed,
       defaultRates: { ...DEFAULT_SETTINGS.defaultRates, ...(parsed.defaultRates || {}) },
+      // 비어 있으면 기본 학원 이름
+      academyName: parsed.academyName || DEFAULT_SETTINGS.academyName,
     };
   } catch {
     return DEFAULT_SETTINGS;
