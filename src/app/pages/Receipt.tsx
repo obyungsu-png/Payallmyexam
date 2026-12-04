@@ -164,7 +164,7 @@ export function Receipt() {
 
           {/* 위챗 收款码 (납부 전에만) */}
           {!paid && settings.showPayQr !== false && settings.payQr && (
-            <section className="mt-3 flex items-center gap-5 rounded-xl border border-emerald-200 bg-emerald-50/50 px-5 py-4 print:bg-white print:py-2">
+            <section className="mt-3 flex items-center gap-5 rounded-xl bg-emerald-50/50 px-5 py-4 print:bg-white print:py-2">
               <img src={settings.payQr} alt="위챗 收款码" className="h-32 w-32 shrink-0 rounded-lg bg-white object-contain p-1 print:h-24 print:w-24" />
               <div className="min-w-0 text-sm leading-relaxed">
                 <div className="text-base font-black text-emerald-700">웨이신으로 납부하기</div>
