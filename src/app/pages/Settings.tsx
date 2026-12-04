@@ -69,7 +69,7 @@ export function Settings() {
         <h2 className="text-base font-extrabold">학원 정보 · 명세서에 표시</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="학원 이름">
-            <input className={inputClass} value={draft.academyName} onChange={(e) => set({ academyName: e.target.value })} placeholder="예: 올마이 영어" />
+            <input className={inputClass} value={draft.academyName} onChange={(e) => set({ academyName: e.target.value })} placeholder="예: 세계로 학원" />
           </Field>
           <Field label="선생님 이름">
             <input className={inputClass} value={draft.teacherName} onChange={(e) => set({ teacherName: e.target.value })} />

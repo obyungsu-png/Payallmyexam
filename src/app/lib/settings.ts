@@ -20,7 +20,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  academyName: '세계로 Academy',
+  academyName: '세계로 학원',
   teacherName: '',
   academyPhone: '',
   bankName: '',
