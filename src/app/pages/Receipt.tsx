@@ -162,6 +162,21 @@ export function Receipt() {
             </div>
           </section>
 
+          {/* 위챗 收款码 (납부 전에만) */}
+          {!paid && settings.showPayQr !== false && settings.payQr && (
+            <section className="mt-3 flex items-center gap-5 rounded-xl border border-emerald-200 bg-emerald-50/50 px-5 py-4 print:bg-white print:py-2">
+              <img src={settings.payQr} alt="위챗 收款码" className="h-32 w-32 shrink-0 rounded-lg bg-white object-contain p-1 print:h-24 print:w-24" />
+              <div className="min-w-0 text-sm leading-relaxed">
+                <div className="text-base font-black text-emerald-700">웨이신으로 납부하기</div>
+                <div className="mt-1 text-stone-700">
+                  ① QR 이미지를 길게 눌러 <b>识别图中二维码</b>
+                  <br />② 금액 <b className="tabular-nums">{won(family.due)}</b> 입력
+                  <br />③ 备注(메모)에 <b>{family.name}</b> 이름을 적어주세요
+                </div>
+              </div>
+            </section>
+          )}
+
           {family.changedAfterIssue !== 0 && (
             <p className="mt-3 text-xs text-stone-500">
               발행 이후 수업 변동 {signedWon(family.changedAfterIssue)}은 {nextMonth} 수업료에서 정산됩니다.
@@ -219,13 +234,13 @@ export function Receipt() {
           )}
 
           {/* 안내 */}
-          <section className="mt-6 space-y-1.5 text-xs leading-relaxed text-stone-500">
+          <section className="mt-6 space-y-1.5 text-xs leading-relaxed text-stone-500 print:mt-4 print:space-y-1">
             {note && <p>· {note}</p>}
             <p>· 수업료 = 청구 시간 × 시간당 단가. 결석·휴강은 해당 수업 시간만큼 차감하고, 보충 수업은 시간만큼 더합니다.</p>
             {settings.receiptNote && <p>· {settings.receiptNote}</p>}
           </section>
 
-          <footer className="mt-8 flex items-end justify-between border-t border-stone-200 pt-5">
+          <footer className="mt-8 flex items-end justify-between border-t border-stone-200 pt-5 print:mt-4 print:pt-3">
             <div className="text-xs text-stone-500">
               위 금액을 {paid ? '정히 영수합니다.' : '청구합니다.'}
               <div className="mt-1 font-bold text-stone-800">
@@ -341,7 +356,7 @@ function MemberSection({ m }: { m: StudentMonth }) {
   const changes = changeRows(m);
   const hasPlanned = groups.some((g) => g.dates.some((d) => d.planned));
   return (
-    <section className="mt-6 break-inside-avoid-page">
+    <section className="mt-6 break-inside-avoid-page print:mt-4">
       <div className="flex items-baseline justify-between">
         <h2 className="text-base font-black text-stone-900">{m.student.subject}</h2>
         <div className="text-xs font-semibold text-stone-500 tabular-nums">시간당 {num(m.rate)}원</div>

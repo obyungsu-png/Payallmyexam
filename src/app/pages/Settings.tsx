@@ -89,6 +89,12 @@ export function Settings() {
             <input className={inputClass} value={draft.bankHolder} onChange={(e) => set({ bankHolder: e.target.value })} />
           </Field>
         </div>
+        <PayQrField
+          value={draft.payQr}
+          show={draft.showPayQr}
+          onChange={(payQr) => set({ payQr })}
+          onShow={(showPayQr) => set({ showPayQr })}
+        />
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3">
           <input
             type="checkbox"
@@ -194,4 +200,73 @@ export function Settings() {
       </div>
     </div>
   );
+}
+
+/** 위챗 收款码 올리기 — 작게 줄여서 설정에 저장 (모든 기기 공유) */
+function PayQrField({ value, show, onChange, onShow }: { value: string; show: boolean; onChange: (v: string) => void; onShow: (v: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const pick = async (file?: File) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      onChange(await shrinkImage(file, 520));
+    } catch {
+      toast.error('이미지를 읽지 못했습니다');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-xl border border-stone-200 px-4 py-3">
+      <div className="flex items-start gap-4">
+        <label className="flex h-24 w-24 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-stone-300 bg-stone-50 text-center text-xs whitespace-pre-line text-stone-400">
+          {value ? <img src={value} alt="收款码" className="h-full w-full object-contain" /> : busy ? '읽는 중…' : '收款码\n올리기'}
+          <input type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+        </label>
+        <div className="min-w-0 flex-1 text-sm">
+          <b>위챗 收款码 (QR)</b>
+          <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">
+            위챗 我 → 服务 → 收付款 → 二维码收款 → 保存收款码 로 저장한 이미지를 올리세요. 납부 전 명세서 아래에 들어가고, 학부모는 이미지를 길게 눌러 바로 결제할 수 있습니다.
+          </span>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold">
+              <input type="checkbox" className="h-4 w-4 accent-stone-900" checked={show} onChange={(e) => onShow(e.target.checked)} />
+              명세서에 넣기
+            </label>
+            {value && (
+              <button type="button" onClick={() => onChange('')} className="text-xs font-bold text-rose-600">
+                QR 지우기
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 긴 변을 max 픽셀로 줄인 PNG data URL (QR이 흐려지지 않게 PNG 유지) */
+function shrinkImage(file: File, max: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext('2d');
+      if (!ctx) return reject(new Error('canvas'));
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('load'));
+    };
+    img.src = url;
+  });
 }

@@ -17,6 +17,10 @@ export interface AppSettings {
   receiptNote: string;
   /** 추가 안내 (모든 학생 공통, 명세서 위쪽에 강조) — 예: 납부 기한 */
   notice: string;
+  /** 위챗 收款码 이미지 (data URL, 작게 줄여 저장) */
+  payQr: string;
+  /** 명세서에 收款码 넣기 */
+  showPayQr: boolean;
   /** 안내문에 명세서 링크 넣기 (링크를 받은 사람은 앱의 다른 화면도 열 수 있음) */
   shareLink: boolean;
 }
@@ -33,6 +37,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sendOffsetDays: 2,
   receiptNote: '수업료는 실제 수업 시간 기준으로 계산되며, 결석·보충 수업은 해당 날짜에 맞춰 반영됩니다.',
   notice: '',
+  payQr: '',
+  showPayQr: true,
   shareLink: false,
 };
 
