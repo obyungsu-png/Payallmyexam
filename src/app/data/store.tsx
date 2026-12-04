@@ -117,6 +117,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...(remote.defaultRates || {}),
           },
         };
+        // 비어 있으면 기본 학원 이름
+        if (!merged.academyName) merged.academyName = DEFAULT_SETTINGS.academyName;
         settingsRef.current = merged;
         saveSettings(merged);
         setSettingsState(merged);
