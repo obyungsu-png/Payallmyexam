@@ -156,6 +156,17 @@ export function statementText(st: Statement, monthKey: string, settings: AppSett
     L.push(`입금 계좌: ${[settings.bankName, settings.bankAccount].filter(Boolean).join(' ')}${settings.bankHolder ? ` (${settings.bankHolder})` : ''}`);
   }
 
+  const teacher = teacherNoteOf(f);
+  if (teacher) {
+    L.push('');
+    L.push(`[선생님 한마디]`);
+    L.push(teacher);
+  }
+  if (settings.notice?.trim()) {
+    L.push('');
+    L.push(`[안내] ${settings.notice.trim()}`);
+  }
+
   const planned = plannedNote(f, monthKey);
   if (planned) {
     L.push('');
@@ -210,6 +221,12 @@ export function weekdayGroups(m: StudentMonth): WeekdayGroup[] {
 /** 정규 수업과 다르게 처리된 날 (결석·휴강·일부 결석·보충) */
 export function changeRows(m: StudentMonth): TimelineRow[] {
   return timeline(m).filter((r) => r.kind !== 'lesson');
+}
+
+/** 선생님 한마디 (여러 과목이면 겹치지 않게 이어 붙임) */
+export function teacherNoteOf(f: FamilyMonth): string {
+  const notes = f.members.map((m) => m.record.teacherNote?.trim()).filter((x): x is string => !!x);
+  return [...new Set(notes)].join('\n');
 }
 
 /** 말일 전 발송: 기준일 이후 수업은 예정 기준이라는 안내 */

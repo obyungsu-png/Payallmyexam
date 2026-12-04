@@ -79,6 +79,8 @@ export interface MonthRecord {
   paidAt?: string; // 'yyyy-MM-dd'
   paidAmount?: number;
   payMethod?: 'transfer' | 'card' | 'cash';
+  /** 명세서에 넣는 선생님 한마디 (이 학생·이 달) */
+  teacherNote?: string;
 }
 
 export interface Student {

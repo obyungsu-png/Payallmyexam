@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { ArrowLeft, Copy, ImageDown, Loader2, Printer } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Copy, ImageDown, Loader2, MessageSquareText, Printer } from 'lucide-react';
 import { useStore } from '../data/store';
 import { dotDate, shiftMonth, shortDate, toDateKey, todayKey } from '../lib/dates';
 import { duration, num, signedWon, won } from '../lib/format';
 import { displayPriceLines, receiptNo, type StudentMonth } from '../lib/tuition';
-import { buildStatement, changeRows, familyTagline, monthName, periodLabel, plannedNote, statementText, weekdayGroups } from '../lib/statement';
+import { buildStatement, changeRows, familyTagline, monthName, periodLabel, plannedNote, statementText, teacherNoteOf, weekdayGroups } from '../lib/statement';
 import { cx } from '../components/kit';
 import { elementToPng, shareOrDownload } from '../lib/snapshot';
 
@@ -54,6 +54,7 @@ export function Receipt() {
   const no = receiptNo(family.primary, month);
   const title = paid ? '수업료 영수증' : '수업료 청구서';
   const note = plannedNote(family, month);
+  const teacherNote = teacherNoteOf(family);
   const link = window.location.href;
   const fileName = `${family.name}_${monthName(month)}_${title.replace(' ', '')}.png`;
 
@@ -114,6 +115,7 @@ export function Receipt() {
       </div>
 
       <div className="mx-auto max-w-[820px] px-3 py-5 sm:px-6 sm:py-8 print:max-w-none print:p-0">
+        <NotesPanel key={`${studentId}-${month}`} ids={family.members.map((m) => m.student.id)} month={month} teacherNote={teacherNoteOf(family)} />
         <article ref={articleRef} className="receipt relative overflow-hidden rounded-xl bg-white px-5 py-7 shadow-sm sm:px-12 sm:py-12 print:rounded-none print:px-0 print:py-0 print:shadow-none">
           {/* 머리말 */}
           <header className="flex items-start justify-between gap-4 border-b-2 border-stone-900 pb-5">
@@ -191,6 +193,20 @@ export function Receipt() {
             </section>
           )}
 
+          {/* 선생님 한마디 · 추가 안내 */}
+          {teacherNote && (
+            <section className="mt-5 rounded-xl bg-amber-50 px-5 py-4 print:border print:border-amber-200 print:bg-white">
+              <div className="text-xs font-extrabold text-amber-700">선생님 한마디</div>
+              <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-stone-800">{teacherNote}</p>
+            </section>
+          )}
+          {settings.notice?.trim() && (
+            <section className="mt-3 rounded-xl border border-stone-200 px-5 py-3 text-sm leading-relaxed whitespace-pre-line text-stone-700">
+              <span className="mr-2 font-extrabold text-stone-900">안내</span>
+              {settings.notice.trim()}
+            </section>
+          )}
+
           {/* 입금 안내 */}
           {!paid && settings.bankAccount && (
             <section className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 px-5 py-4 text-sm">
@@ -227,6 +243,83 @@ export function Receipt() {
         </article>
         <p className="mt-4 text-center text-xs text-stone-400 print:hidden">"이미지"를 누르면 카카오톡 등으로 바로 보낼 수 있습니다 (PC에서는 파일로 저장).</p>
       </div>
+    </div>
+  );
+}
+
+/** 명세서 위 편집 칸 (인쇄·이미지에는 안 들어감): 선생님 한마디(이 학생) + 추가 안내(모든 학생 공통) */
+function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string; teacherNote: string }) {
+  const { settings, updateSettings, mutateMany } = useStore();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(teacherNote);
+  const [notice, setNotice] = useState(settings.notice || '');
+  const [saving, setSaving] = useState(false);
+  const dirty = note.trim() !== teacherNote.trim() || notice.trim() !== (settings.notice || '').trim();
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      if (note.trim() !== teacherNote.trim()) {
+        const value = note.trim();
+        // 한마디는 대표 과목(첫 번째)에만 저장, 나머지 과목은 비움 → 한 번만 표시
+        await mutateMany(ids, (s) => {
+          const rec = s.months?.[month] || {};
+          const next = s.id === ids[0] ? value : '';
+          if ((rec.teacherNote || '') === next) return null;
+          const { teacherNote: _old, ...rest } = rec;
+          return { months: { ...(s.months || {}), [month]: next ? { ...rest, teacherNote: next } : rest } };
+        });
+      }
+      if (notice.trim() !== (settings.notice || '').trim()) await updateSettings({ notice: notice.trim() });
+      toast.success('저장했습니다');
+      setOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const filled = [teacherNote && '한마디', settings.notice?.trim() && '안내'].filter(Boolean).join(' · ');
+  return (
+    <div className="mb-4 rounded-xl border border-stone-300/70 bg-white shadow-sm print:hidden">
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-4 py-3 text-left">
+        <MessageSquareText className="h-4 w-4 text-amber-600" />
+        <span className="text-sm font-extrabold text-stone-800">선생님 한마디 · 추가 안내</span>
+        <span className="text-xs text-stone-400">{filled ? `${filled} 들어감` : '비어 있음'}</span>
+        <span className="flex-1" />
+        <ChevronDown className={cx('h-4 w-4 text-stone-400 transition', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="space-y-3 border-t border-stone-100 px-4 pt-3 pb-4">
+          <label className="block">
+            <div className="mb-1 text-xs font-bold text-stone-500">선생님 한마디 <span className="font-normal text-stone-400">· 이 학생, {monthName(month)}만</span></div>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value.slice(0, 300))}
+              rows={3}
+              placeholder="예) 이번 달 분수 계산이 많이 좋아졌어요. 다음 달은 서술형 문제를 집중적으로 연습할 예정입니다."
+              className="w-full resize-none rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-amber-400"
+            />
+          </label>
+          <label className="block">
+            <div className="mb-1 text-xs font-bold text-stone-500">추가 안내 <span className="font-normal text-stone-400">· 모든 학생 명세서에 공통</span></div>
+            <textarea
+              value={notice}
+              onChange={(e) => setNotice(e.target.value.slice(0, 200))}
+              rows={2}
+              placeholder="예) 수업료는 매월 10일까지 부탁드립니다. 웨이신페이·支付宝 모두 가능합니다."
+              className="w-full resize-none rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-amber-400"
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setOpen(false)} className="h-9 rounded-lg px-3 text-sm font-bold text-stone-500">
+              닫기
+            </button>
+            <button onClick={save} disabled={!dirty || saving} className="h-9 rounded-lg bg-stone-900 px-4 text-sm font-bold text-white disabled:opacity-40">
+              {saving ? '저장 중…' : '저장'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
