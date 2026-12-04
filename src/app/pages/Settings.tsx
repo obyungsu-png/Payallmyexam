@@ -10,7 +10,7 @@ import { SCHOOL_LABEL } from '../lib/school';
 import { firstOpenMonth, rateDiffersBetween, rateFor, rateHistoryFrom } from '../lib/tuition';
 import { StaleRateBanner } from '../components/StaleRateBanner';
 import { needsMigration } from '../lib/migration';
-import type { AppSettings } from '../lib/settings';
+import { footNotesText, type AppSettings } from '../lib/settings';
 import type { Rounding } from '../lib/tuition';
 import { AmountInput, Button, Card, Field, inputClass, PageHeader, Segmented } from '../components/kit';
 
@@ -109,11 +109,11 @@ export function Settings() {
             </span>
           </span>
         </label>
-        <Field label="명세서 안내 문구">
+        <Field label="추가 안내 (명세서 맨 아래 문구)" hint="한 줄에 하나씩 · 명세서 화면에서도 고칠 수 있어요">
           <textarea
-            className="min-h-[84px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-base outline-none focus:border-stone-900"
-            value={draft.receiptNote}
-            onChange={(e) => set({ receiptNote: e.target.value })}
+            className="min-h-[120px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-base leading-relaxed outline-none focus:border-stone-900"
+            value={footNotesText(draft)}
+            onChange={(e) => set({ footNotes: e.target.value.slice(0, 1000) })}
           />
         </Field>
       </Card>

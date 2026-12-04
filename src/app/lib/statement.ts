@@ -1,5 +1,5 @@
 import type { LessonEvent, Student } from '../types';
-import type { AppSettings } from './settings';
+import { footNoteLines, type AppSettings } from './settings';
 import {
   displayPriceLines,
   familyKey,
@@ -162,15 +162,12 @@ export function statementText(st: Statement, monthKey: string, settings: AppSett
     L.push(`[선생님 한마디]`);
     L.push(teacher);
   }
-  if (settings.notice?.trim()) {
-    L.push('');
-    L.push(`[안내] ${settings.notice.trim()}`);
-  }
-
   const planned = plannedNote(f, monthKey);
-  if (planned) {
+  const foot = footNoteLines(settings);
+  if (planned || foot.length > 0) {
     L.push('');
-    L.push(`※ ${planned}`);
+    if (planned) L.push(`※ ${planned}`);
+    for (const line of foot) L.push(`※ ${line}`);
   }
   if (link) {
     L.push('');

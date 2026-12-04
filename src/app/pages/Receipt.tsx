@@ -9,6 +9,7 @@ import { displayPriceLines, receiptNo, type StudentMonth } from '../lib/tuition'
 import { buildStatement, changeRows, familyTagline, monthName, periodLabel, plannedNote, statementText, teacherNoteOf, weekdayGroups } from '../lib/statement';
 import { cx } from '../components/kit';
 import { elementToPng, shareOrDownload } from '../lib/snapshot';
+import { DEFAULT_FOOT_NOTES, footNoteLines, footNotesText } from '../lib/settings';
 
 const PAY_METHOD = { transfer: '계좌이체', card: '카드', cash: '현금' } as const;
 
@@ -54,6 +55,7 @@ export function Receipt() {
   const no = receiptNo(family.primary, month);
   const title = paid ? '수업료 영수증' : '수업료 청구서';
   const note = plannedNote(family, month);
+  const footLines = footNoteLines(settings);
   const teacherNote = teacherNoteOf(family);
   const link = window.location.href;
   const fileName = `${family.name}_${monthName(month)}_${title.replace(' ', '')}.png`;
@@ -208,17 +210,11 @@ export function Receipt() {
             </section>
           )}
 
-          {/* 선생님 한마디 · 추가 안내 */}
+          {/* 선생님 한마디 */}
           {teacherNote && (
             <section className="mt-5 rounded-xl bg-amber-50 px-5 py-4 print:border print:border-amber-200 print:bg-white">
               <div className="text-xs font-extrabold text-amber-700">선생님 한마디</div>
               <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-stone-800">{teacherNote}</p>
-            </section>
-          )}
-          {settings.notice?.trim() && (
-            <section className="mt-3 rounded-xl border border-stone-200 px-5 py-3 text-sm leading-relaxed whitespace-pre-line text-stone-700">
-              <span className="mr-2 font-extrabold text-stone-900">안내</span>
-              {settings.notice.trim()}
             </section>
           )}
 
@@ -233,12 +229,15 @@ export function Receipt() {
             </section>
           )}
 
-          {/* 안내 */}
-          <section className="mt-6 space-y-1.5 text-xs leading-relaxed text-stone-500 print:mt-4 print:space-y-1">
-            {note && <p>· {note}</p>}
-            <p>· 수업료 = 청구 시간 × 시간당 단가. 결석·휴강은 해당 수업 시간만큼 차감하고, 보충 수업은 시간만큼 더합니다.</p>
-            {settings.receiptNote && <p>· {settings.receiptNote}</p>}
-          </section>
+          {/* 안내: 예정 수업 안내(자동) + 추가 안내(한 줄에 하나) */}
+          {(note || footLines.length > 0) && (
+            <section className="mt-6 space-y-1.5 text-xs leading-relaxed text-stone-500 print:mt-4 print:space-y-1">
+              {note && <p>· {note}</p>}
+              {footLines.map((line, i) => (
+                <p key={i}>· {line}</p>
+              ))}
+            </section>
+          )}
 
           <footer className="mt-8 flex items-end justify-between border-t border-stone-200 pt-5 print:mt-4 print:pt-3">
             <div className="text-xs text-stone-500">
@@ -267,9 +266,19 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
   const { settings, updateSettings, mutateMany } = useStore();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(teacherNote);
-  const [notice, setNotice] = useState(settings.notice || '');
+  const savedFoot = footNotesText(settings).trim();
+  const [foot, setFoot] = useState(savedFoot);
   const [saving, setSaving] = useState(false);
-  const dirty = note.trim() !== teacherNote.trim() || notice.trim() !== (settings.notice || '').trim();
+  const dirty = note.trim() !== teacherNote.trim() || foot.trim() !== savedFoot;
+
+  // 열 때마다 저장된 내용으로 다시 채움 (다른 기기에서 바꾼 내용 반영)
+  const toggle = () => {
+    if (!open) {
+      setNote(teacherNote);
+      setFoot(savedFoot);
+    }
+    setOpen((o) => !o);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -285,7 +294,7 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
           return { months: { ...(s.months || {}), [month]: next ? { ...rest, teacherNote: next } : rest } };
         });
       }
-      if (notice.trim() !== (settings.notice || '').trim()) await updateSettings({ notice: notice.trim() });
+      if (foot.trim() !== savedFoot) await updateSettings({ footNotes: foot.trim() });
       toast.success('저장했습니다');
       setOpen(false);
     } finally {
@@ -293,10 +302,10 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
     }
   };
 
-  const filled = [teacherNote && '한마디', settings.notice?.trim() && '안내'].filter(Boolean).join(' · ');
+  const filled = [teacherNote && '한마디', footNoteLines(settings).length > 0 && '안내'].filter(Boolean).join(' · ');
   return (
     <div className="mb-4 rounded-xl border border-stone-300/70 bg-white shadow-sm print:hidden">
-      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-4 py-3 text-left">
+      <button onClick={toggle} className="flex w-full items-center gap-2 px-4 py-3 text-left">
         <MessageSquareText className="h-4 w-4 text-amber-600" />
         <span className="text-sm font-extrabold text-stone-800">선생님 한마디 · 추가 안내</span>
         <span className="text-xs text-stone-400">{filled ? `${filled} 들어감` : '비어 있음'}</span>
@@ -315,16 +324,28 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
               className="w-full resize-none rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-amber-400"
             />
           </label>
-          <label className="block">
-            <div className="mb-1 text-xs font-bold text-stone-500">추가 안내 <span className="font-normal text-stone-400">· 모든 학생 명세서에 공통</span></div>
-            <textarea
-              value={notice}
-              onChange={(e) => setNotice(e.target.value.slice(0, 200))}
-              rows={2}
-              placeholder="예) 수업료는 매월 10일까지 부탁드립니다. 웨이신페이·支付宝 모두 가능합니다."
-              className="w-full resize-none rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-amber-400"
-            />
-          </label>
+          <div>
+            <label className="block">
+              <div className="mb-1 text-xs font-bold text-stone-500">
+                추가 안내 <span className="font-normal text-stone-400">· 모든 학생 명세서에 공통 · 한 줄에 하나씩, 명세서 맨 아래 작은 글씨로</span>
+              </div>
+              <textarea
+                value={foot}
+                onChange={(e) => setFoot(e.target.value.slice(0, 1000))}
+                rows={5}
+                placeholder="예) 수업료는 매월 10일까지 부탁드립니다."
+                className="w-full resize-y rounded-lg border border-stone-200 px-3 py-2 text-sm leading-relaxed outline-none focus:border-amber-400"
+              />
+            </label>
+            <div className="mt-1 flex items-start justify-between gap-3 text-[11px] leading-relaxed text-stone-400">
+              <span>"○/○ 이후 수업은 예정 기준…" 줄은 말일 전에 보낼 때 날짜에 맞춰 자동으로 맨 위에 들어갑니다.</span>
+              {foot.trim() !== DEFAULT_FOOT_NOTES && (
+                <button type="button" onClick={() => setFoot(DEFAULT_FOOT_NOTES)} className="shrink-0 font-bold text-stone-500 underline">
+                  기본 문구로
+                </button>
+              )}
+            </div>
+          </div>
           <div className="flex justify-end gap-2">
             <button onClick={() => setOpen(false)} className="h-9 rounded-lg px-3 text-sm font-bold text-stone-500">
               닫기
