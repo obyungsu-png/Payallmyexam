@@ -4,6 +4,7 @@ import type {
   LessonEvent,
   MonthRecord,
   RateVersion,
+  ScheduleVersion,
   SchoolType,
   Student,
   WeeklyLessons,
@@ -116,6 +117,21 @@ export function scheduledMinutesOn(student: Student, dateKey: string): number {
   if (student.endDate && dateKey > student.endDate) return 0;
   const lesson = lessonsOn(student, dateKey)[dayKeyOf(dateKey)];
   return lesson && lesson.minutes > 0 ? lesson.minutes : 0;
+}
+
+export function scheduleOnlyMonth(student: Student, monthKey: string, lessons: WeeklyLessons): ScheduleVersion[] {
+  const from = `${monthKey}-01`;
+  const nextFrom = `${shiftMonth(monthKey, 1)}-01`;
+  const versions = student.schedules?.length
+    ? student.schedules
+    : [{ from: '0000-01-01', lessons: student.lessons || {} }];
+  const before = versions.filter((v) => v.from < from);
+  const after = versions.filter((v) => v.from >= nextFrom);
+  const previous = [...versions].sort((a, b) => a.from.localeCompare(b.from)).filter((v) => v.from < from).pop();
+  const restore = after.some((v) => v.from === nextFrom)
+    ? []
+    : [{ from: nextFrom, lessons: previous?.lessons || student.lessons || {} }];
+  return [...before, { from, lessons }, ...restore, ...after].sort((a, b) => a.from.localeCompare(b.from));
 }
 
 export function rateFor(student: Student, monthKey: string): number {

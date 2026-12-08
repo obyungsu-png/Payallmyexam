@@ -14,6 +14,7 @@ import {
   rateFor,
   rateHistoryFrom,
   refreshIssuedSnapshots,
+  scheduleOnlyMonth,
   weeklyMinutes,
 } from '../lib/tuition';
 import { putLegacySchedule } from '../utils/storage';
@@ -33,6 +34,7 @@ interface Draft {
   lessons: WeeklyLessons;
   customRate: boolean;
   rate: number | null;
+  scheduleScope: 'all' | 'from' | 'month';
   scheduleFrom: string;
   startDate: string;
   memo: string;
@@ -90,6 +92,7 @@ export function StudentSheet({
         lessons: tenMinuteLessons(lessonsOn(student, todayKey())),
         customRate: Boolean(student.customRate) || rate !== settings.defaultRates[type],
         rate,
+        scheduleScope: 'all',
         scheduleFrom: FIRST_MONTH,
         startDate: student.startDate || '',
         memo: student.memo || '',
@@ -107,6 +110,7 @@ export function StudentSheet({
         lessons: {},
         customRate: false,
         rate: settings.defaultRates.korean,
+        scheduleScope: 'all',
         scheduleFrom: thisMonth,
         startDate: todayKey(),
         memo: '',
@@ -197,8 +201,10 @@ export function StudentSheet({
       }
       if (scheduleChanged) {
         const from = `${d.scheduleFrom}-01`;
-        if (from === '0000-01-01') {
-          patch.schedules = [{ from, lessons }];
+        if (d.scheduleScope === 'all') {
+          patch.schedules = [{ from: '0000-01-01', lessons }];
+        } else if (d.scheduleScope === 'month') {
+          patch.schedules = scheduleOnlyMonth(student, d.scheduleFrom, lessons);
         } else {
           const versions = student.schedules?.length
             ? [...student.schedules]
@@ -223,7 +229,7 @@ export function StudentSheet({
           const refreshed = refreshIssuedSnapshots({ ...student, ...patch }, calc);
           return { ...patch, months: refreshed.months };
         });
-        if (ok) toast.success(`${patch.displayName} 정보를 모든 달에 적용했습니다`);
+        if (ok) toast.success(`${patch.displayName} 정보를 선택한 범위에 적용했습니다`);
         if (ok && patch.lessons) syncLegacy(student.id, patch.lessons);
         if (ok) onOpenChange(false);
       } else {
@@ -465,24 +471,42 @@ export function StudentSheet({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex-1">바뀐 시간표 적용 범위</span>
                 <select
-                  value={d.scheduleFrom}
-                  onChange={(e) => set({ scheduleFrom: e.target.value })}
+                  value={d.scheduleScope}
+                  onChange={(e) => {
+                    const scheduleScope = e.target.value as Draft['scheduleScope'];
+                    set({ scheduleScope, scheduleFrom: scheduleScope === 'all' ? FIRST_MONTH : d.scheduleFrom === FIRST_MONTH ? thisMonth : d.scheduleFrom });
+                  }}
                   className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm"
                 >
-                  <option value={FIRST_MONTH}>이전 달 포함 모든 달</option>
-                  {scheduleMonthOptions.map((m) => (
-                    <option key={m} value={m}>
-                      {monthLabel(m)}부터
-                    </option>
-                  ))}
+                  <option value="all">이전 달 포함 모든 달</option>
+                  <option value="from">선택한 달부터</option>
+                  <option value="month">선택한 한 달만</option>
                 </select>
+                {d.scheduleScope !== 'all' && (
+                  <select
+                    value={d.scheduleFrom}
+                    onChange={(e) => set({ scheduleFrom: e.target.value })}
+                    className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm"
+                  >
+                    {scheduleMonthOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {monthLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
-              {d.scheduleFrom !== FIRST_MONTH && (
+              {d.scheduleScope === 'from' && (
                 <p className="text-xs text-amber-800">
                   {monthLabel(d.scheduleFrom)} 이전은 기존 시간표를 유지하고, {monthLabel(d.scheduleFrom)}부터 바뀐 시간표를 적용합니다.
                 </p>
               )}
-              {d.scheduleFrom === FIRST_MONTH && (hasDatedSchedule && !lessonsChanged
+              {d.scheduleScope === 'month' && (
+                <p className="text-xs text-amber-800">
+                  {monthLabel(d.scheduleFrom)}만 바뀐 시간표를 적용하고, 이전 달과 다음 달부터는 기존 시간표를 유지합니다.
+                </p>
+              )}
+              {d.scheduleScope === 'all' && (hasDatedSchedule && !lessonsChanged
                 ? '날짜별로 나뉘어 저장된 기존 시간표도 현재 시간으로 통일합니다. 저장만 누르면 됩니다.'
                 : '바뀐 시간표를 이전 달을 포함한 모든 수업에 적용합니다.')}
             </div>
