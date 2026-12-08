@@ -8,7 +8,7 @@ import { duration, num, signedWon, won } from '../lib/format';
 import { displayPriceLines, receiptNo, type StudentMonth } from '../lib/tuition';
 import { buildStatement, changeRows, familyTagline, monthName, periodLabel, plannedNote, statementText, teacherNoteOf, weekdayGroups } from '../lib/statement';
 import { cx } from '../components/kit';
-import { elementToPng, shareOrDownload } from '../lib/snapshot';
+import { downloadBlob, elementToJpeg, elementToPng, shareOrDownload } from '../lib/snapshot';
 import { DEFAULT_FOOT_NOTES, footNoteLines, footNotesText } from '../lib/settings';
 
 const PAY_METHOD = { transfer: '계좌이체', card: '카드', cash: '현금' } as const;
@@ -28,6 +28,7 @@ export function Receipt() {
   const imageRef = useRef<{ blob: Blob; ver: number } | null>(null);
   const verRef = useRef(0);
   const [imageBusy, setImageBusy] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState<'png' | 'jpeg' | null>(null);
   useEffect(() => {
     const ver = ++verRef.current;
     imageRef.current = null;
@@ -69,7 +70,8 @@ export function Receipt() {
   const note = plannedNote(family, month);
   const footLines = footNoteLines(settings);
   const link = window.location.href;
-  const fileName = `${family.name}_${monthName(month)}_${title.replace(' ', '')}.png`;
+  const imageName = `${family.name}_${monthName(month)}_${title.replace(' ', '')}`;
+  const fileName = `${imageName}.png`;
 
   const copy = async () => {
     const text = statementText(st, month, settings, settings.shareLink ? link : undefined);
@@ -100,6 +102,27 @@ export function Receipt() {
     if (result === 'downloaded') toast.success('이미지를 저장했습니다. 카카오톡에서 사진으로 보내세요.');
   };
 
+  const downloadImage = async (format: 'png' | 'jpeg') => {
+    if (!articleRef.current || downloadBusy) return;
+    setDownloadBusy(format);
+    try {
+      let blob: Blob;
+      if (format === 'png') {
+        blob = imageRef.current?.ver === verRef.current ? imageRef.current.blob : await elementToPng(articleRef.current);
+        imageRef.current = { blob, ver: verRef.current };
+      } else {
+        blob = await elementToJpeg(articleRef.current);
+      }
+      const extension = format === 'jpeg' ? 'jpg' : 'png';
+      downloadBlob(blob, `${imageName}.${extension}`);
+      toast.success(`${extension.toUpperCase()} 파일을 다운로드했습니다. 위챗에서 사진으로 볼 수 있습니다.`);
+    } catch {
+      toast.error('사진을 다운로드하지 못했습니다. 다시 시도해주세요.');
+    } finally {
+      setDownloadBusy(null);
+    }
+  };
+
   return (
     <div className="min-h-dvh bg-stone-200/70 print:bg-white">
       {/* 도구 막대 (인쇄 시 숨김) */}
@@ -128,6 +151,26 @@ export function Receipt() {
       </div>
 
       <div className="mx-auto max-w-[820px] px-3 py-5 sm:px-6 sm:py-8 print:max-w-none print:p-0">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-stone-300/70 bg-white px-4 py-3 shadow-sm print:hidden">
+          <div className="min-w-[180px] flex-1">
+            <div className="text-sm font-extrabold text-stone-800">사진으로 다운로드</div>
+            <div className="mt-0.5 text-xs text-stone-500">PNG·JPG 모두 위챗에서 볼 수 있습니다 · 글자와 QR은 PNG 권장</div>
+          </div>
+          <div className="flex gap-2">
+            {(['png', 'jpeg'] as const).map((format) => (
+              <button
+                key={format}
+                type="button"
+                onClick={() => downloadImage(format)}
+                disabled={downloadBusy !== null}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-sm font-bold text-stone-800 disabled:opacity-50"
+              >
+                {downloadBusy === format ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageDown className="h-4 w-4" />}
+                {format === 'jpeg' ? 'JPG' : 'PNG'} 다운로드
+              </button>
+            ))}
+          </div>
+        </div>
         <NotesPanel
           key={`${studentId}-${month}`}
           ids={family.members.map((m) => m.student.id)}
