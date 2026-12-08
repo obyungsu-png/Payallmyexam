@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { Minus, Plus, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import type { DayKey, SchoolType, Student, WeeklyLessons } from '../types';
 import { useStore } from '../data/store';
-import { DAY_KEYS, DAY_LABEL, monthLabel, todayKey, toMonthKey, dotDate } from '../lib/dates';
+import { DAY_KEYS, DAY_LABEL, monthLabel, shiftMonth, todayKey, toMonthKey, dotDate } from '../lib/dates';
 import { duration, won } from '../lib/format';
 import { gradesFor, SCHOOL_LABEL } from '../lib/school';
 import {
@@ -33,6 +33,7 @@ interface Draft {
   lessons: WeeklyLessons;
   customRate: boolean;
   rate: number | null;
+  scheduleFrom: string;
   startDate: string;
   memo: string;
 }
@@ -41,6 +42,15 @@ function sameLessons(a: WeeklyLessons, b: WeeklyLessons): boolean {
   return DAY_KEYS.every(
     (d) => (a[d]?.minutes || 0) === (b[d]?.minutes || 0) && (a[d]?.start || '') === (b[d]?.start || ''),
   );
+}
+
+function tenMinuteLessons(lessons: WeeklyLessons): WeeklyLessons {
+  const next: WeeklyLessons = {};
+  for (const day of DAY_KEYS) {
+    const lesson = lessons[day];
+    if (lesson) next[day] = { ...lesson, minutes: Math.max(10, Math.floor(lesson.minutes / 10) * 10) };
+  }
+  return next;
 }
 
 export function StudentSheet({
@@ -77,9 +87,10 @@ export function StudentSheet({
         className: student.className || '',
         phoneNumber: student.phoneNumber || '',
         parentName: student.parentName || '',
-        lessons: lessonsOn(student, todayKey()),
+        lessons: tenMinuteLessons(lessonsOn(student, todayKey())),
         customRate: Boolean(student.customRate) || rate !== settings.defaultRates[type],
         rate,
+        scheduleFrom: FIRST_MONTH,
         startDate: student.startDate || '',
         memo: student.memo || '',
       });
@@ -96,6 +107,7 @@ export function StudentSheet({
         lessons: {},
         customRate: false,
         rate: settings.defaultRates.korean,
+        scheduleFrom: thisMonth,
         startDate: todayKey(),
         memo: '',
       });
@@ -124,6 +136,7 @@ export function StudentSheet({
   // 이번 달 단가가 같아도 이전 달에 예전 단가가 남아 있으면 함께 맞춤
   const staleBefore = Boolean(student) && rate === originalRate && rateDiffersBetween(student!, FIRST_MONTH, thisMonth, rate);
   const rateChanged = Boolean(student) && (rate !== originalRate || staleBefore);
+  const scheduleMonthOptions = Array.from({ length: 25 }, (_, i) => shiftMonth(thisMonth, i - 12));
   const weekly = weeklyMinutes(d.lessons);
   const dayCount = DAY_KEYS.filter((k) => d.lessons[k]).length;
 
@@ -183,7 +196,15 @@ export function StudentSheet({
         patch.hourlyRate = rateFor({ ...student, rateHistory: patch.rateHistory }, thisMonth);
       }
       if (scheduleChanged) {
-        patch.schedules = [{ from: '0000-01-01', lessons }];
+        const from = `${d.scheduleFrom}-01`;
+        if (from === '0000-01-01') {
+          patch.schedules = [{ from, lessons }];
+        } else {
+          const versions = student.schedules?.length
+            ? [...student.schedules]
+            : [{ from: '0000-01-01', lessons: originalLessons }];
+          patch.schedules = [...versions.filter((v) => v.from < from), { from, lessons }];
+        }
       } else {
         delete patch.lessons;
       }
@@ -406,7 +427,7 @@ export function StudentSheet({
                     <div className="ml-auto flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setDay(k, { minutes: Math.max(10, l.minutes - 10) })}
+                        onClick={() => setDay(k, { minutes: Math.max(10, Math.ceil(l.minutes / 10) * 10 - 10) })}
                         className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white"
                         aria-label="10분 줄이기"
                       >
@@ -422,7 +443,7 @@ export function StudentSheet({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDay(k, { minutes: l.minutes + 10 })}
+                        onClick={() => setDay(k, { minutes: Math.floor(l.minutes / 10) * 10 + 10 })}
                         className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white"
                         aria-label="10분 늘리기"
                       >
@@ -440,10 +461,30 @@ export function StudentSheet({
             })}
           </div>
           {scheduleChanged && (
-            <div className="mt-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] font-semibold text-amber-900">
-              {hasDatedSchedule && !lessonsChanged
+            <div className="mt-2 space-y-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] font-semibold text-amber-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex-1">바뀐 시간표 적용 범위</span>
+                <select
+                  value={d.scheduleFrom}
+                  onChange={(e) => set({ scheduleFrom: e.target.value })}
+                  className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm"
+                >
+                  <option value={FIRST_MONTH}>이전 달 포함 모든 달</option>
+                  {scheduleMonthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {monthLabel(m)}부터
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {d.scheduleFrom !== FIRST_MONTH && (
+                <p className="text-xs text-amber-800">
+                  {monthLabel(d.scheduleFrom)} 이전은 기존 시간표를 유지하고, {monthLabel(d.scheduleFrom)}부터 바뀐 시간표를 적용합니다.
+                </p>
+              )}
+              {d.scheduleFrom === FIRST_MONTH && (hasDatedSchedule && !lessonsChanged
                 ? '날짜별로 나뉘어 저장된 기존 시간표도 현재 시간으로 통일합니다. 저장만 누르면 됩니다.'
-                : '바뀐 시간표를 이전 달을 포함한 모든 수업에 적용합니다.'}
+                : '바뀐 시간표를 이전 달을 포함한 모든 수업에 적용합니다.')}
             </div>
           )}
         </Field>
