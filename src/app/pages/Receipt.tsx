@@ -19,6 +19,9 @@ export function Receipt() {
   const studentId = decodeURIComponent(id);
 
   const st = useMemo(() => buildStatement(students, studentId, month, calc), [students, studentId, month, calc]);
+  const savedTeacherNote = st ? teacherNoteOf(st.family) : '';
+  const [teacherNote, setTeacherNote] = useState(savedTeacherNote);
+  useEffect(() => setTeacherNote(savedTeacherNote), [savedTeacherNote, studentId, month]);
 
   // 이미지는 미리 만들어 둡니다 (휴대폰 공유 시트는 누르는 즉시 열어야 해서)
   const articleRef = useRef<HTMLElement>(null);
@@ -40,7 +43,7 @@ export function Receipt() {
       }
     }, 700);
     return () => window.clearTimeout(t);
-  }, [st, settings]);
+  }, [st, settings, teacherNote]);
 
   useEffect(() => {
     if (!st) return;
@@ -65,7 +68,6 @@ export function Receipt() {
   const title = paid ? '수업료 영수증' : '수업료 청구서';
   const note = plannedNote(family, month);
   const footLines = footNoteLines(settings);
-  const teacherNote = teacherNoteOf(family);
   const link = window.location.href;
   const fileName = `${family.name}_${monthName(month)}_${title.replace(' ', '')}.png`;
 
@@ -126,7 +128,13 @@ export function Receipt() {
       </div>
 
       <div className="mx-auto max-w-[820px] px-3 py-5 sm:px-6 sm:py-8 print:max-w-none print:p-0">
-        <NotesPanel key={`${studentId}-${month}`} ids={family.members.map((m) => m.student.id)} month={month} teacherNote={teacherNoteOf(family)} />
+        <NotesPanel
+          key={`${studentId}-${month}`}
+          ids={family.members.map((m) => m.student.id)}
+          month={month}
+          teacherNote={savedTeacherNote}
+          onTeacherNoteChange={setTeacherNote}
+        />
         <article ref={articleRef} className="receipt relative overflow-hidden rounded-xl bg-white px-5 py-7 shadow-sm sm:px-12 sm:py-12 print:rounded-none print:px-0 print:py-0 print:shadow-none">
           {/* 머리말 */}
           <header className="flex items-start justify-between gap-4 border-b-2 border-stone-900 pb-5">
@@ -271,7 +279,17 @@ export function Receipt() {
 }
 
 /** 명세서 위 편집 칸 (인쇄·이미지에는 안 들어감): 선생님 한마디(이 학생) + 추가 안내(모든 학생 공통) */
-function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string; teacherNote: string }) {
+function NotesPanel({
+  ids,
+  month,
+  teacherNote,
+  onTeacherNoteChange,
+}: {
+  ids: string[];
+  month: string;
+  teacherNote: string;
+  onTeacherNoteChange: (value: string) => void;
+}) {
   const { settings, updateSettings, mutateMany } = useStore();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(teacherNote);
@@ -285,6 +303,8 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
     if (!open) {
       setNote(teacherNote);
       setFoot(savedFoot);
+    } else {
+      onTeacherNoteChange(teacherNote);
     }
     setOpen((o) => !o);
   };
@@ -303,6 +323,7 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
           return { months: { ...(s.months || {}), [month]: next ? { ...rest, teacherNote: next } : rest } };
         });
       }
+      onTeacherNoteChange(note.trim());
       if (foot.trim() !== savedFoot) await updateSettings({ footNotes: foot.trim() });
       toast.success('저장했습니다');
       setOpen(false);
@@ -327,7 +348,11 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
             <div className="mb-1 text-xs font-bold text-stone-500">선생님 한마디 <span className="font-normal text-stone-400">· 이 학생, {monthName(month)}만</span></div>
             <textarea
               value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, 300))}
+              onChange={(e) => {
+                const value = e.target.value.slice(0, 300);
+                setNote(value);
+                onTeacherNoteChange(value);
+              }}
               rows={3}
               placeholder="예) 이번 달 분수 계산이 많이 좋아졌어요. 다음 달은 서술형 문제를 집중적으로 연습할 예정입니다."
               className="w-full resize-none rounded-lg border border-stone-200 px-3 py-2 text-sm outline-none focus:border-amber-400"
@@ -356,7 +381,15 @@ function NotesPanel({ ids, month, teacherNote }: { ids: string[]; month: string;
             </div>
           </div>
           <div className="flex justify-end gap-2">
-            <button onClick={() => setOpen(false)} className="h-9 rounded-lg px-3 text-sm font-bold text-stone-500">
+            <button
+              onClick={() => {
+                setNote(teacherNote);
+                setFoot(savedFoot);
+                onTeacherNoteChange(teacherNote);
+                setOpen(false);
+              }}
+              className="h-9 rounded-lg px-3 text-sm font-bold text-stone-500"
+            >
               닫기
             </button>
             <button onClick={save} disabled={!dirty || saving} className="h-9 rounded-lg bg-stone-900 px-4 text-sm font-bold text-white disabled:opacity-40">
