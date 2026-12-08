@@ -381,6 +381,27 @@ export function snapshotOf(m: StudentMonth, issuedAt: string): IssuedSnapshot {
   };
 }
 
+export function refreshIssuedSnapshots(student: Student, opts: CalcOptions): Student {
+  let next = student;
+  const issuedMonths = Object.entries(student.months || {})
+    .filter(([, record]) => record.issued)
+    .map(([monthKey]) => monthKey)
+    .sort();
+  for (const monthKey of issuedMonths) {
+    const record = next.months?.[monthKey];
+    if (!record?.issued) continue;
+    const m = computeStudentMonth(next, monthKey, opts);
+    next = {
+      ...next,
+      months: {
+        ...(next.months || {}),
+        [monthKey]: { ...record, issued: snapshotOf(m, record.issued.issuedAt) },
+      },
+    };
+  }
+  return next;
+}
+
 // ============================================================
 // 학부모 기준 묶음 (같은 학생이 여러 과목을 들으면 한 장의 명세서로)
 // ============================================================

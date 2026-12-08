@@ -7,7 +7,7 @@ import { useStore } from '../data/store';
 import { monthLabel, sendDateOf, shiftMonth, shortDate, toMonthKey } from '../lib/dates';
 import { won } from '../lib/format';
 import { SCHOOL_LABEL } from '../lib/school';
-import { firstOpenMonth, rateDiffersBetween, rateFor, rateHistoryFrom } from '../lib/tuition';
+import { FIRST_MONTH, firstOpenMonth, rateDiffersBetween, rateFor, rateHistoryFrom, refreshIssuedSnapshots } from '../lib/tuition';
 import { StaleRateBanner } from '../components/StaleRateBanner';
 import { needsMigration } from '../lib/migration';
 import { footNotesText, type AppSettings } from '../lib/settings';
@@ -15,11 +15,11 @@ import type { Rounding } from '../lib/tuition';
 import { AmountInput, Button, Card, Field, inputClass, PageHeader, Segmented } from '../components/kit';
 
 export function Settings() {
-  const { settings, updateSettings, students, mutateMany } = useStore();
+  const { settings, updateSettings, students, calc, mutateMany } = useStore();
   const [draft, setDraft] = useState<AppSettings>(settings);
   const thisMonth = toMonthKey(new Date());
   // 'open' = 학생마다 발송·입금 안 한 달 모두
-  const [applyFrom, setApplyFrom] = useState<string>('open');
+  const [applyFrom, setApplyFrom] = useState<string>(FIRST_MONTH);
   const fromFor = (s: Student) => (applyFrom === 'open' ? firstOpenMonth(s) : applyFrom);
 
   useEffect(() => setDraft(settings), [settings]);
@@ -46,14 +46,16 @@ export function Settings() {
     const targets = rateTargets(type);
     if (targets.length === 0) return;
     const rate = draft.defaultRates[type];
-    const when = applyFrom === 'open' ? '발송·입금 안 한 달 모두' : `${monthLabel(applyFrom)}부터`;
-    if (!window.confirm(`${SCHOOL_LABEL[type]} 학생 ${targets.length}명의 시간당 단가를 ${when} ${won(rate)}으로 바꿀까요?\n(예외 단가 학생은 제외, 이미 발송·입금한 달은 그대로)`)) return;
+    const when = applyFrom === FIRST_MONTH ? '모든 달에' : applyFrom === 'open' ? '발송·입금 안 한 달 모두' : `${monthLabel(applyFrom)}부터`;
+    if (!window.confirm(`${SCHOOL_LABEL[type]} 학생 ${targets.length}명의 시간당 단가를 ${when} ${won(rate)}으로 바꿀까요?\n(예외 단가 학생은 제외)`)) return;
     await updateSettings(draft);
     const ok = await mutateMany(
       targets.map((s) => s.id),
       (s) => {
-        const next = rateHistoryFrom(s, fromFor(s), rate);
-        return { rateHistory: next, hourlyRate: rateFor({ ...s, rateHistory: next }, thisMonth) };
+        const rateHistory = rateHistoryFrom(s, fromFor(s), rate);
+        const hourlyRate = rateFor({ ...s, rateHistory }, thisMonth);
+        const refreshed = refreshIssuedSnapshots({ ...s, rateHistory, hourlyRate }, calc);
+        return { rateHistory, hourlyRate, months: refreshed.months };
       },
     );
     if (ok) toast.success(`${targets.length}명 단가를 변경했습니다`);
@@ -130,6 +132,7 @@ export function Settings() {
                     기존 학생 {rateTargets(t).length}명은 다른 단가입니다
                   </span>
                   <select value={applyFrom} onChange={(e) => setApplyFrom(e.target.value)} className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm">
+                    <option value={FIRST_MONTH}>이전 달 포함 모든 달</option>
                     <option value="open">발송 안 한 달 모두</option>
                     {[0, 1].map((n) => (
                       <option key={n} value={shiftMonth(thisMonth, n)}>

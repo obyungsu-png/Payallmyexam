@@ -3,17 +3,17 @@ import { toast } from 'sonner';
 import { Minus, Plus, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import type { DayKey, SchoolType, Student, WeeklyLessons } from '../types';
 import { useStore } from '../data/store';
-import { DAY_KEYS, DAY_LABEL, monthLabel, shiftMonth, todayKey, toMonthKey, dotDate } from '../lib/dates';
+import { DAY_KEYS, DAY_LABEL, monthLabel, todayKey, toMonthKey, dotDate } from '../lib/dates';
 import { duration, won } from '../lib/format';
 import { gradesFor, SCHOOL_LABEL } from '../lib/school';
 import {
   computeStudentMonth,
   FIRST_MONTH,
-  firstOpenMonth,
   lessonsOn,
   rateDiffersBetween,
   rateFor,
   rateHistoryFrom,
+  refreshIssuedSnapshots,
   weeklyMinutes,
 } from '../lib/tuition';
 import { putLegacySchedule } from '../utils/storage';
@@ -33,8 +33,6 @@ interface Draft {
   lessons: WeeklyLessons;
   customRate: boolean;
   rate: number | null;
-  rateFrom: string; // yyyy-MM
-  scheduleFrom: string; // yyyy-MM-dd
   startDate: string;
   memo: string;
 }
@@ -80,8 +78,6 @@ export function StudentSheet({
         lessons: lessonsOn(student, todayKey()),
         customRate: Boolean(student.customRate) || rate !== settings.defaultRates[type],
         rate,
-        rateFrom: firstOpenMonth(student),
-        scheduleFrom: todayKey(),
         startDate: student.startDate || '',
         memo: student.memo || '',
       });
@@ -98,8 +94,6 @@ export function StudentSheet({
         lessons: {},
         customRate: false,
         rate: settings.defaultRates.korean,
-        rateFrom: thisMonth,
-        scheduleFrom: todayKey(),
         startDate: todayKey(),
         memo: '',
       });
@@ -123,19 +117,9 @@ export function StudentSheet({
   const originalLessons = student ? lessonsOn(student, todayKey()) : {};
   const lessonsChanged = Boolean(student) && !sameLessons(originalLessons, d.lessons);
   const originalRate = student ? rateFor(student, thisMonth) : 0;
-  const openMonth = student ? firstOpenMonth(student) : thisMonth;
-  // 이번 달 단가가 같아도, 발송 안 한 이전 달에 예전 단가가 남아 있으면 함께 맞춤
-  const staleBefore = Boolean(student) && rate === originalRate && rateDiffersBetween(student!, openMonth, thisMonth, rate);
+  // 이번 달 단가가 같아도 이전 달에 예전 단가가 남아 있으면 함께 맞춤
+  const staleBefore = Boolean(student) && rate === originalRate && rateDiffersBetween(student!, FIRST_MONTH, thisMonth, rate);
   const rateChanged = Boolean(student) && (rate !== originalRate || staleBefore);
-  const rateFromOptions = Array.from(new Set([openMonth, thisMonth, shiftMonth(thisMonth, 1)]))
-    .filter((m) => m >= openMonth)
-    .sort();
-  const rateFromLabel = (m: string) =>
-    m === openMonth
-      ? m === FIRST_MONTH
-        ? '발송 안 한 달 모두'
-        : `${monthLabel(m)}부터 (발송 안 한 달 모두)`
-      : `${monthLabel(m)}부터`;
   const weekly = weeklyMinutes(d.lessons);
   const dayCount = DAY_KEYS.filter((k) => d.lessons[k]).length;
 
@@ -190,17 +174,12 @@ export function StudentSheet({
       pricePerClass: 0,
     };
     if (student) {
-      // 단가 변경: 선택한 달부터 적용 (기본값: 발송·입금 안 한 달 모두. 발송한 달은 그대로)
       if (rateChanged) {
-        patch.rateHistory = rateHistoryFrom(student, d.rateFrom, rate);
+        patch.rateHistory = rateHistoryFrom(student, FIRST_MONTH, rate);
         patch.hourlyRate = rateFor({ ...student, rateHistory: patch.rateHistory }, thisMonth);
       }
-      // 시간표 변경: 선택한 날짜부터 적용 (그 이전 수업은 그대로)
       if (lessonsChanged) {
-        const versions = student.schedules?.length
-          ? [...student.schedules]
-          : [{ from: '0000-01-01', lessons: originalLessons }];
-        patch.schedules = [...versions.filter((v) => v.from < d.scheduleFrom), { from: d.scheduleFrom, lessons }];
+        patch.schedules = [{ from: '0000-01-01', lessons }];
       } else {
         delete patch.lessons;
       }
@@ -214,8 +193,12 @@ export function StudentSheet({
     setSaving(true);
     try {
       if (student) {
-        const ok = await mutate(student.id, () => patch);
-        if (ok) toast.success(`${patch.displayName} 정보를 저장했습니다`);
+        const ok = await mutate(student.id, () => {
+          if (!rateChanged && !lessonsChanged) return patch;
+          const refreshed = refreshIssuedSnapshots({ ...student, ...patch }, calc);
+          return { ...patch, months: refreshed.months };
+        });
+        if (ok) toast.success(`${patch.displayName} 정보를 모든 달에 적용했습니다`);
         if (ok && patch.lessons) syncLegacy(student.id, patch.lessons);
         if (ok) onOpenChange(false);
       } else {
@@ -439,14 +422,8 @@ export function StudentSheet({
             })}
           </div>
           {lessonsChanged && (
-            <div className="mt-2 flex items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
-              <span className="flex-1 font-semibold">바뀐 시간표 적용 날짜</span>
-              <input
-                type="date"
-                value={d.scheduleFrom}
-                onChange={(e) => e.target.value && set({ scheduleFrom: e.target.value })}
-                className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm"
-              />
+            <div className="mt-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] font-semibold text-amber-900">
+              바뀐 시간표를 이전 달을 포함한 모든 수업에 적용합니다.
             </div>
           )}
         </Field>
@@ -472,23 +449,10 @@ export function StudentSheet({
           </div>
           {d.customRate && <AmountInput value={d.rate} onChange={(v) => set({ rate: v })} placeholder="시간당 금액" />}
           {rateChanged && (
-            <div className="flex items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
-              <span className="flex-1 font-semibold">
-                {staleBefore
-                  ? `이전 달에 예전 단가가 남아 있어요 · ${won(rate)}으로 맞추기`
-                  : `${won(originalRate)} → ${won(rate)} 적용`}
-              </span>
-              <select
-                value={d.rateFrom}
-                onChange={(e) => set({ rateFrom: e.target.value })}
-                className="h-9 rounded-lg border border-amber-200 bg-white px-2 text-sm font-semibold"
-              >
-                {rateFromOptions.map((m) => (
-                  <option key={m} value={m}>
-                    {rateFromLabel(m)}
-                  </option>
-                ))}
-              </select>
+            <div className="rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] font-semibold text-amber-900">
+              {staleBefore
+                ? `이전 달에 남아 있는 예전 단가도 ${won(rate)}으로 맞춥니다`
+                : `${won(originalRate)} → ${won(rate)} · 이전 달을 포함한 모든 달에 적용`}
             </div>
           )}
         </Field>
