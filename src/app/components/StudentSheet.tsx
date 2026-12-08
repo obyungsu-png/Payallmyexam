@@ -116,6 +116,8 @@ export function StudentSheet({
   const rate = d.customRate ? d.rate || 0 : settings.defaultRates[d.schoolType];
   const originalLessons = student ? lessonsOn(student, todayKey()) : {};
   const lessonsChanged = Boolean(student) && !sameLessons(originalLessons, d.lessons);
+  const hasDatedSchedule = Boolean(student?.schedules?.some((v) => v.from > '0000-01-01'));
+  const scheduleChanged = lessonsChanged || hasDatedSchedule;
   const originalRate = student ? rateFor(student, thisMonth) : 0;
   // 이번 달 단가가 같아도 이전 달에 예전 단가가 남아 있으면 함께 맞춤
   const staleBefore = Boolean(student) && rate === originalRate && rateDiffersBetween(student!, FIRST_MONTH, thisMonth, rate);
@@ -178,7 +180,7 @@ export function StudentSheet({
         patch.rateHistory = rateHistoryFrom(student, FIRST_MONTH, rate);
         patch.hourlyRate = rateFor({ ...student, rateHistory: patch.rateHistory }, thisMonth);
       }
-      if (lessonsChanged) {
+      if (scheduleChanged) {
         patch.schedules = [{ from: '0000-01-01', lessons }];
       } else {
         delete patch.lessons;
@@ -194,7 +196,7 @@ export function StudentSheet({
     try {
       if (student) {
         const ok = await mutate(student.id, () => {
-          if (!rateChanged && !lessonsChanged) return patch;
+          if (!rateChanged && !scheduleChanged) return patch;
           const refreshed = refreshIssuedSnapshots({ ...student, ...patch }, calc);
           return { ...patch, months: refreshed.months };
         });
@@ -421,9 +423,11 @@ export function StudentSheet({
               );
             })}
           </div>
-          {lessonsChanged && (
+          {scheduleChanged && (
             <div className="mt-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] font-semibold text-amber-900">
-              바뀐 시간표를 이전 달을 포함한 모든 수업에 적용합니다.
+              {hasDatedSchedule && !lessonsChanged
+                ? '날짜별로 나뉘어 저장된 기존 시간표도 현재 시간으로 통일합니다. 저장만 누르면 됩니다.'
+                : '바뀐 시간표를 이전 달을 포함한 모든 수업에 적용합니다.'}
             </div>
           )}
         </Field>
