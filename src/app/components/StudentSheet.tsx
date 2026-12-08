@@ -17,7 +17,7 @@ import {
   weeklyMinutes,
 } from '../lib/tuition';
 import { putLegacySchedule } from '../utils/storage';
-import { AmountInput, Button, Chip, cx, Field, inputClass, Segmented, Sheet } from './kit';
+import { AmountInput, Button, Chip, cx, DurationPicker, Field, inputClass, Segmented, Sheet } from './kit';
 
 const SUBJECTS = ['영어', '수학', '국어', '과학'];
 
@@ -55,6 +55,7 @@ export function StudentSheet({
   const { students, settings, calc, addStudent, mutate, deleteStudent } = useStore();
   const [d, setD] = useState<Draft | null>(null);
   const [endOpen, setEndOpen] = useState(false);
+  const [durationDay, setDurationDay] = useState<DayKey | null>(null);
   const [endDate, setEndDate] = useState(todayKey());
   const [saving, setSaving] = useState(false);
   const thisMonth = toMonthKey(new Date());
@@ -62,6 +63,7 @@ export function StudentSheet({
   useEffect(() => {
     if (!open) return;
     setEndOpen(false);
+    setDurationDay(null);
     setEndDate(todayKey());
     if (student) {
       const type = student.schoolType || 'korean';
@@ -391,34 +393,48 @@ export function StudentSheet({
             {DAY_KEYS.filter((k) => d.lessons[k]).map((k) => {
               const l = d.lessons[k]!;
               return (
-                <div key={k} className="flex items-center gap-2 rounded-2xl bg-stone-50 px-3 py-2">
-                  <div className="w-6 text-center text-sm font-extrabold">{DAY_LABEL[k]}</div>
-                  <input
-                    type="time"
-                    value={l.start || ''}
-                    onChange={(e) => setDay(k, { start: e.target.value || undefined })}
-                    className="h-10 w-[104px] rounded-xl border border-stone-200 bg-white px-2 text-sm tabular-nums"
-                    aria-label={`${DAY_LABEL[k]}요일 시작 시각`}
-                  />
-                  <div className="ml-auto flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setDay(k, { minutes: Math.max(10, l.minutes - 10) })}
-                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white"
-                      aria-label="10분 줄이기"
-                    >
-                      <Minus className="h-4 w-4" />
-                    </button>
-                    <div className="w-[84px] text-center text-sm font-extrabold tabular-nums">{duration(l.minutes)}</div>
-                    <button
-                      type="button"
-                      onClick={() => setDay(k, { minutes: l.minutes + 10 })}
-                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white"
-                      aria-label="10분 늘리기"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
+                <div key={k} className="space-y-2">
+                  <div className="flex items-center gap-2 rounded-2xl bg-stone-50 px-3 py-2">
+                    <div className="w-6 text-center text-sm font-extrabold">{DAY_LABEL[k]}</div>
+                    <input
+                      type="time"
+                      value={l.start || ''}
+                      onChange={(e) => setDay(k, { start: e.target.value || undefined })}
+                      className="h-10 w-[104px] rounded-xl border border-stone-200 bg-white px-2 text-sm tabular-nums"
+                      aria-label={`${DAY_LABEL[k]}요일 시작 시각`}
+                    />
+                    <div className="ml-auto flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDay(k, { minutes: Math.max(10, l.minutes - 10) })}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white"
+                        aria-label="10분 줄이기"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDurationDay(durationDay === k ? null : k)}
+                        className="w-[84px] text-center text-sm font-extrabold tabular-nums underline decoration-stone-300 underline-offset-4"
+                        aria-label={`${DAY_LABEL[k]}요일 수업 시간 선택`}
+                      >
+                        {duration(l.minutes)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDay(k, { minutes: l.minutes + 10 })}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white"
+                        aria-label="10분 늘리기"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
+                  {durationDay === k && (
+                    <div className="rounded-2xl border border-stone-200 bg-white p-3">
+                      <DurationPicker value={l.minutes} onChange={(minutes) => setDay(k, { minutes })} />
+                    </div>
+                  )}
                 </div>
               );
             })}
