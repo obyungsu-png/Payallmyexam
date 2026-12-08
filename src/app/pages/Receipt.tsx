@@ -42,6 +42,15 @@ export function Receipt() {
     return () => window.clearTimeout(t);
   }, [st, settings]);
 
+  useEffect(() => {
+    if (!st) return;
+    const previousTitle = document.title;
+    document.title = `${monthName(month)} ${st.family.name}`;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [st, month]);
+
   if (loading) return <div className="flex min-h-dvh items-center justify-center text-stone-400">불러오는 중…</div>;
   if (!st) return <div className="flex min-h-dvh items-center justify-center text-stone-500">명세서를 찾을 수 없습니다</div>;
   const family = st.family;
