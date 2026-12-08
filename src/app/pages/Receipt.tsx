@@ -139,9 +139,9 @@ export function Receipt() {
           {/* 머리말 */}
           <header className="flex items-start justify-between gap-4 border-b-2 border-stone-900 pb-5">
             <div className="min-w-0">
-              <div className="text-xs font-bold tracking-[0.2em] text-stone-400">{paid ? 'RECEIPT' : 'TUITION STATEMENT'}</div>
+              <div className="text-xl font-black tracking-tight text-stone-900 sm:text-2xl">{monthName(month)}</div>
               <h1 className="mt-1 text-[26px] leading-tight font-black tracking-tight text-stone-900 sm:text-[32px]">{title}</h1>
-              <div className="mt-1 text-sm font-semibold text-stone-500">{monthName(month)}분 · 시간제 수업료</div>
+              <div className="mt-1 text-sm font-semibold text-stone-500">시간제 수업료</div>
             </div>
             <div className="shrink-0 text-right">
               <div className="text-base font-black text-stone-900 sm:text-lg">{settings.academyName || '학원'}</div>
@@ -183,9 +183,9 @@ export function Receipt() {
 
           {/* 위챗 收款码 (납부 전에만) */}
           {!paid && settings.showPayQr !== false && settings.payQr && (
-            <section className="mt-3 flex items-center gap-5 rounded-xl bg-emerald-50/50 px-5 py-4 print:bg-white print:py-2">
-              <img src={settings.payQr} alt="위챗 收款码" className="h-32 w-32 shrink-0 rounded-lg bg-white object-contain p-1 print:h-24 print:w-24" />
-              <div className="min-w-0 text-sm leading-relaxed">
+            <section className="mt-3 flex flex-col items-center gap-4 rounded-xl bg-emerald-50/50 px-5 py-4 sm:flex-row sm:gap-5 print:bg-white print:py-2">
+              <img src={settings.payQr} alt="위챗 收款码" className="h-44 w-44 shrink-0 rounded-lg bg-white object-contain p-1 sm:h-52 sm:w-52 print:h-36 print:w-36" />
+              <div className="w-full min-w-0 text-sm leading-relaxed sm:w-auto">
                 <div className="text-base font-black text-emerald-700">웨이신으로 납부하기</div>
                 <div className="mt-1 text-stone-700">
                   ① QR 이미지를 길게 눌러 <b>识别图中二维码</b>
