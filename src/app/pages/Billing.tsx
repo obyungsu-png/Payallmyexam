@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { AlertTriangle, Download, Receipt as ReceiptIcon, Send } from 'lucide-react';
@@ -17,13 +17,29 @@ import { StaleRateBanner } from '../components/StaleRateBanner';
 type Scope = 'all' | SchoolType;
 type StatusFilter = 'all' | 'unissued' | 'unpaid' | 'paid';
 
+const MONTH_STORAGE_KEY = 'pay_billing_month_v1';
+
 export function Billing() {
   const { students, settings, calc, loading, mutateMany } = useStore();
   const [params] = useSearchParams();
   const [month, setMonth] = useState(() => {
-    const m = params.get('month');
-    return m && /^\d{4}-\d{2}$/.test(m) ? m : toMonthKey(new Date());
+    const fromUrl = params.get('month');
+    if (fromUrl && /^\d{4}-\d{2}$/.test(fromUrl)) return fromUrl;
+    try {
+      const saved = localStorage.getItem(MONTH_STORAGE_KEY);
+      if (saved && /^\d{4}-\d{2}$/.test(saved)) return saved;
+    } catch {
+      // 저장소를 사용할 수 없으면 이번 달로 시작
+    }
+    return toMonthKey(new Date());
   });
+  useEffect(() => {
+    try {
+      localStorage.setItem(MONTH_STORAGE_KEY, month);
+    } catch {
+      // 선택한 월은 저장소가 없어도 현재 화면에서 유지
+    }
+  }, [month]);
   const [scope, setScope] = useState<Scope>('all');
   const [grade, setGrade] = useState<string>('');
   const [status, setStatus] = useState<StatusFilter>(() => {
